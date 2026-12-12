@@ -42,7 +42,7 @@ const DIRECTIONS = ['right', 'down', 'left', 'up'] as const;
  */
 export async function measureFrames(rom: Uint8Array, frames = 60, play = false): Promise<FrameTiming> {
   try {
-    const game = await startHeadless(rom);
+    const game = await startHeadless(rom, { recordSound: false });
     // The first frames are the console and the program starting up.
     game.runFrames(20);
     game.forgetFrames();

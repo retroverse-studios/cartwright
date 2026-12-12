@@ -1,51 +1,33 @@
 <script lang="ts">
   // The AI helper. How much it may do is the level: off, a tutor that only
   // explains, suggestions you accept or not, or building games outright.
-  import { onDestroy, onMount } from 'svelte';
-  import { AiError, designGame, isReady, loadSettings, modelName, onAiKeysLoaded, saveSettings, type AiLevel } from '../lib/ai';
+  import { onDestroy } from 'svelte';
+  import { AiError, designGame, isReady, modelName, type AiLevel } from '../lib/ai';
   import { askTutor } from '../lib/ai/tutor';
   import { describeChanges } from '../lib/changes';
   import { generate } from '../lib/codegen';
-  import { forgetKeys, keyPlace, setRemember, type KeyPlace } from '../lib/ai/secrets';
   import { findModels as askForModels, testConnection } from '../lib/ai';
   import { ANTHROPIC_MODELS, ANTHROPIC_PRESETS, isAnthropicItself } from '../lib/ai/models';
   import { OPENAI_PRESETS } from '../lib/ai/openai-compatible';
   import { addSource, changeDetail, type Project } from '../lib/project';
+  import { aiStore } from '../lib/stores/ai.svelte';
 
   interface Props {
     project: Project;
   }
   let { project = $bindable() }: Props = $props();
 
-  const initialSettings = loadSettings();
-  let settings = $state(initialSettings);
-  let keyError = $state('');
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  function persistSettings() {
-    saveSettings($state.snapshot(settings), (e) => {
-      keyError = `Could not save the API key in the keychain: ${(e as Error)?.message ?? e}`;
-    });
-  }
+  const settings = aiStore.settings;
+  const keyError = $derived(aiStore.keyError);
   $effect(() => {
-    // Track settings fields; debounce persistence so typing a key does not spam OS keychain writes.
-    const snap = $state.snapshot(settings);
-    void snap;
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      persistSettings();
-    }, 300);
-    return () => {
-      if (saveTimer) {
-        clearTimeout(saveTimer);
-        saveTimer = null;
-      }
-    };
+    // Track settings fields; debounce persistence in the shared store.
+    void $state.snapshot(settings);
+    aiStore.scheduleSave();
   });
-  const ready = $derived(isReady(settings));
+  const ready = $derived(aiStore.ready);
   // Open the settings the first time; after that it only moves when the person moves it
   // (it must not snap shut while they are still typing a key).
-  let settingsOpen = $state(initialSettings.level !== 'off' && !isReady(initialSettings));
+  let settingsOpen = $state(settings.level !== 'off' && !isReady(settings));
 
   const LEVELS: { id: AiLevel; name: string; what: string }[] = [
     { id: 'off', name: 'Off', what: 'No AI anywhere in Cartwright. Nothing is sent.' },
@@ -64,21 +46,12 @@
     proposal = null;
     tutorAnswer = '';
   }
-  let place = $state<KeyPlace>(keyPlace());
+  const place = $derived(aiStore.place);
   function toggleRemember(on: boolean) {
-    setRemember(on);
-    place = keyPlace();
+    aiStore.toggleRemember(on);
   }
   async function forget() {
-    keyError = '';
-    try {
-      await forgetKeys();
-      settings.anthropicKey = '';
-      settings.openaiKey = '';
-      place = keyPlace();
-    } catch (e) {
-      keyError = `Could not clear the keychain: ${(e as Error)?.message ?? e}`;
-    }
+    await aiStore.forget();
   }
 
   let idea = $state('');
@@ -92,14 +65,6 @@
   let modelsController: AbortController | null = null;
   let testController: AbortController | null = null;
   let activeClock: ReturnType<typeof setInterval> | null = null;
-
-  onMount(() =>
-    onAiKeysLoaded(() => {
-      const loaded = loadSettings();
-      if (!settings.anthropicKey && loaded.anthropicKey) settings.anthropicKey = loaded.anthropicKey;
-      if (!settings.openaiKey && loaded.openaiKey) settings.openaiKey = loaded.openaiKey;
-    }),
-  );
 
   onDestroy(() => {
     controller?.abort();
@@ -412,7 +377,7 @@
   {#if settings.provider === 'anthropic'}
     <label class="field">
       <span>API key</span>
-      <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => { testNote = null; keyError = ''; }} onblur={persistSettings} />
+      <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => { testNote = null; aiStore.keyError = ''; }} onblur={aiStore.persistNow} />
     </label>
     <div class="field">
       <label for="ai-model-anthropic">Model</label>
@@ -422,7 +387,7 @@
   {:else}
     <label class="field">
       <span>API key</span>
-      <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => { testNote = null; keyError = ''; }} onblur={persistSettings} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
+      <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => { testNote = null; aiStore.keyError = ''; }} onblur={aiStore.persistNow} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
     </label>
     <div class="field">
       <label for="ai-model-openai">Model</label>

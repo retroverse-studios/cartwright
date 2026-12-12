@@ -15,7 +15,13 @@ const game = JSON.parse(document.getElementById('cartwright-game')!.textContent!
 const rom = Uint8Array.from(atob(game.rom), (c) => c.charCodeAt(0));
 const tv = document.getElementById('tv') as HTMLElement;
 const canvas = tv.querySelector('canvas') as HTMLCanvasElement;
-const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+let workerUrl: string | null = null;
+
+// Hydrate any cartridge download links from the embedded ROM so the bytes are stored only once.
+const downloadHref = `data:application/octet-stream;base64,${game.rom}`;
+document.querySelectorAll<HTMLAnchorElement>('[data-download-rom]').forEach((link) => {
+  link.href = downloadHref;
+});
 
 let emulator: EmulatorCore | null = null;
 let starting = false;
@@ -25,6 +31,7 @@ async function start() {
   if (starting) return;
   starting = true;
   // Sound may only start after a click, so the game waits for one.
+  workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
   emulator ??= new EmulatorCore(canvas, tv, workerUrl);
   try {
     await emulator.play(rom);

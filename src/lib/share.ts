@@ -257,7 +257,6 @@ export function landingPage(game: SharedGame): string {
   const { project } = game;
   const name = gameName(project);
   const { author, tagline, description, credits } = project.share;
-  const rom = `data:application/octet-stream;base64,${base64(game.rom)}`;
   const creditLines = [
     ...project.share.sources.filter((s) => s.what.trim() || s.from.trim()).map((s) => [s.what.trim(), s.from.trim()].filter(Boolean).join(': ')),
     ...credits.split('\n').map((l) => l.trim()).filter(Boolean),
@@ -270,7 +269,7 @@ ${tagline.trim() ? `<p class="tagline">${escapeHtml(tagline.trim())}</p>` : ''}
 ${author.trim() ? `<p class="by">By ${escapeHtml(author.trim())}</p>` : '<p class="by">A game for the Atari 2600</p>'}
 ${tv(name, game.hero, '▶ Play in the browser')}
 <div class="actions">
-  <a class="button" href="${rom}" download="${fileStem(project)}.bin">Download the cartridge (.bin)</a>
+  <a class="button" href="#cartwright-game" data-download-rom download="${fileStem(project)}.bin">Download the cartridge (.bin)</a>
 </div>
 ${description.trim() ? `<h2>About the game</h2>\n${paragraphs(description)}` : ''}
 <h2>How to play</h2>

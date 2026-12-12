@@ -1,9 +1,9 @@
 <script lang="ts">
   // The Learn tab: open a cartridge file, play it, see what it draws, read its
   // program as assembly, and get an explanation in plain words.
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy } from 'svelte';
   import BlockCanvas from './BlockCanvas.svelte';
-  import { AiError, allows, canUse, loadSettings, onAiKeysLoaded } from '../lib/ai';
+  import { AiError } from '../lib/ai';
   import { explainProgram } from '../lib/ai/explain';
   import { spawnPoints, spriteHeight, spriteHitsWall, yMaxFor } from '../lib/codegen';
   import { analyzeInWorker, terminateLearnWorker, type Analysis } from '../lib/learn';
@@ -11,6 +11,7 @@
   import { listingText } from '../lib/learn/listing';
   import { cssColor } from '../lib/palette';
   import { addSource, geometry, regrid, type Project } from '../lib/project';
+  import { aiStore } from '../lib/stores/ai.svelte';
 
   interface Props {
     project: Project;
@@ -37,13 +38,12 @@
   let explaining = $state(false);
   let explanation = $state<{ text: string; shortened: boolean } | null>(null);
   let explainError = $state('');
-  let aiReady = $state(canUse(loadSettings(), 'tutor'));
-  const aiOff = !allows(loadSettings(), 'tutor');
+  const aiReady = $derived(aiStore.canUse('tutor'));
+  const aiOff = $derived(!aiStore.allows('tutor'));
   let controller: AbortController | null = null;
   let studyController: AbortController | null = null;
   let studyRequest = 0;
 
-  onMount(() => onAiKeysLoaded(() => (aiReady = canUse(loadSettings(), 'tutor'))));
   onDestroy(() => {
     controller?.abort();
     studyController?.abort();
@@ -77,7 +77,6 @@
       if (mine === studyRequest) {
         busy = false;
         studyController = null;
-        aiReady = canUse(loadSettings(), 'tutor');
       }
     }
   }
@@ -177,7 +176,7 @@
     controller = ctrl;
     try {
       explanation = await explainProgram(
-        loadSettings(),
+        aiStore.snapshot(),
         { facts: analysis.facts, listing: listingText(analysis.listing, { showData: false, compact: true }) },
         { signal: ctrl.signal },
         kind,

@@ -44,14 +44,20 @@ export interface SoundWrite {
 }
 const SOUND_REGISTERS: Record<number, string> = { 0x15: 'AUDC0', 0x16: 'AUDC1', 0x17: 'AUDF0', 0x18: 'AUDF1', 0x19: 'AUDV0', 0x1a: 'AUDV1' };
 
-export async function startHeadless(rom: Uint8Array): Promise<HeadlessGame> {
+export interface HeadlessOptions {
+  /** Record writes to TIA sound registers in `game.sound`. Defaults to true. */
+  recordSound?: boolean;
+}
+
+export async function startHeadless(rom: Uint8Array, options: HeadlessOptions = {}): Promise<HeadlessGame> {
+  const { recordSound = true } = options;
   const board = await createConsole(rom);
   const video = board.getVideoOutput();
   const width = video.getWidth();
   const height = video.getHeight();
 
   let frames = 0;
-  let last: Frame | null = null;
+  let lastBuffer: Uint32Array | null = null;
   video.setSurfaceFactory((): RGBASurfaceInterface => {
     const pixels = new Uint32Array(width * height);
     const surface = {
@@ -80,17 +86,19 @@ export async function startHeadless(rom: Uint8Array): Promise<HeadlessGame> {
       if (lines < shortest) shortest = lines;
     }
     lineAtLastFrame = lineNow;
-    last = { width, height, pixels: new Uint32Array(surface.getBuffer() as Uint32Array) };
+    lastBuffer = surface.getBuffer() as Uint32Array;
   });
-  // Listen in on what the program sends to the sound chip.
+  // Listen in on what the program sends to the sound chip when requested.
   const sound: SoundWrite[] = [];
-  const chip = videoChip(board);
-  const write = chip.write.bind(chip);
-  chip.write = (address: number, value: number) => {
-    const register = SOUND_REGISTERS[address & 0x3f];
-    if (register) sound.push({ frame: frames, register, value: value & (register.startsWith('AUDF') ? 0x1f : 0x0f) });
-    write(address, value);
-  };
+  if (recordSound) {
+    const chip = videoChip(board);
+    const write = chip.write.bind(chip);
+    chip.write = (address: number, value: number) => {
+      const register = SOUND_REGISTERS[address & 0x3f];
+      if (register) sound.push({ frame: frames, register, value: value & (register.startsWith('AUDF') ? 0x1f : 0x0f) });
+      write(address, value);
+    };
+  }
   board.boot();
 
   const joystick = board.getJoystick0();
@@ -111,8 +119,9 @@ export async function startHeadless(rom: Uint8Array): Promise<HeadlessGame> {
         board.tick(CLOCKS_PER_SCANLINE);
         lineNow++;
       }
-      if (!last || frames < target) throw new Error('The game stopped producing frames.');
-      return last;
+      if (!lastBuffer || frames < target) throw new Error('The game stopped producing frames.');
+      // Clone only the frame returned to the caller, not skipped intermediate frames.
+      return { width, height, pixels: new Uint32Array(lastBuffer) };
     },
     hold(button, pressed = true) {
       switches[button].toggle(pressed);

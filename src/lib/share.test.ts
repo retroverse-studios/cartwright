@@ -46,6 +46,8 @@ describe('the pages', () => {
     expect(page.match(/<\/style>/g)).toHaveLength(2);
     const data = JSON.parse(page.match(/id="cartwright-game">(.*?)<\/script>/)![1]);
     expect(atob(data.rom).length).toBe(4096);
+    // The base64 ROM appears only once (hydrated onto the download link at runtime).
+    expect(page.split(data.rom).length - 1).toBe(1);
     expect(playPage({ project: p, rom, player })).not.toContain('Download');
   });
 

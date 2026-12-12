@@ -67,11 +67,16 @@ export function chooseFile(accept: string): Promise<File | null> {
   });
 }
 
+const RESERVED_WIN_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
 /** A name that is safe as a file name on every system. */
 export function safeFileName(name: string, fallback: string): string {
   const clean = name
     .trim()
     .replace(/[^\w.-]+/g, '-')
-    .replace(/^[.-]+|[.-]+$/g, '');
-  return clean || fallback;
+    .replace(/^[.-]+|[.-]+$/g, '')
+    .slice(0, 120)
+    .replace(/[.-]+$/, '');
+  if (!clean) return fallback;
+  return RESERVED_WIN_NAME.test(clean) ? `${clean}-file` : clean;
 }

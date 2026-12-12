@@ -1,9 +1,9 @@
 <script lang="ts">
   // The Code tab: write batari Basic or assembly language yourself, see what
   // is wrong with it in plain words, and run it in the same game screen.
-  import { onDestroy, onMount, untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import CodeEditor from './CodeEditor.svelte';
-  import { AiError, allows, canUse, loadSettings, onAiKeysLoaded } from '../lib/ai';
+  import { AiError } from '../lib/ai';
   import { explainSource } from '../lib/ai/explain';
   import { coach, type Check, type CoachAsk, type CoachTurn } from '../lib/ai/coach';
   import { setCartridge, sizeName, type CartridgeSize } from '../lib/cartridge';
@@ -15,6 +15,7 @@
   import { FIT_HELP, spaceAdvice, timeAdvice } from '../lib/fit';
   import { addProgram, languageOfProgram, loadShelf, saveShelf, starterShelf } from '../lib/programs';
   import type { Project } from '../lib/project';
+  import { aiStore } from '../lib/stores/ai.svelte';
 
   interface Props {
     /** The game made on the other tabs, for "copy my game here as code". */
@@ -61,6 +62,11 @@
   export function run() {
     clearTimeout(timer);
     return buildNow(true, true);
+  }
+
+  /** Adds a program to the shelf and opens it (used by MusicTab's "Open as code"). */
+  export function openProgram(name: string, source: string) {
+    startNew(name, source);
   }
 
   // Build a moment after each change, so mistakes show up while typing.
@@ -187,21 +193,19 @@
   let aiText = $state('');
   let aiError = $state('');
   let aiBusy = $state(false);
-  let aiReady = $state(canUse(loadSettings(), 'tutor'));
+  const aiReady = $derived(aiStore.canUse('tutor'));
   // Off hides this part; a tutor gives hints instead of corrected lines.
-  const aiOff = !allows(loadSettings(), 'tutor');
-  const tutor = loadSettings().level === 'tutor';
+  const aiOff = $derived(!aiStore.allows('tutor'));
+  const tutor = $derived(aiStore.settings.level === 'tutor');
   let aiController: AbortController | null = null;
   let coachController: AbortController | null = null;
 
-  onMount(() => onAiKeysLoaded(() => (aiReady = canUse(loadSettings(), 'tutor'))));
   onDestroy(() => {
     aiController?.abort();
     coachController?.abort();
   });
 
   async function askAi() {
-    aiReady = canUse(loadSettings(), 'tutor');
     if (!aiReady) return;
     aiController?.abort();
     aiBusy = true;
@@ -212,7 +216,7 @@
     try {
       const timing = result?.ok ? result.timing : undefined;
       const answer = await explainSource(
-        loadSettings(),
+        aiStore.snapshot(),
         {
           language,
           source: current.source,
@@ -248,7 +252,7 @@
   }
 
   async function askCoach(ask: CoachAsk) {
-    if (!canUse(loadSettings(), 'tutor')) return;
+    if (!aiReady) return;
     coachController?.abort();
     coachBusy = true;
     coachError = '';
@@ -260,7 +264,7 @@
       await buildNow(false);
       const said = ask === 'question' ? question.trim() : { task: 'Give me something to try.', check: 'Check my try.', hint: 'A hint, please.' }[ask];
       const answer = await coach(
-        loadSettings(),
+        aiStore.snapshot(),
         { language, source: current.source, check: checkOf(result), turns: $state.snapshot(turns), before: ask === 'task' ? undefined : taskStart },
         ask,
         question,
@@ -438,10 +442,7 @@
       <p class="muted">An AI model writes the tutor's words and can be wrong. The build result above is what the compiler really said.</p>
     {/if}
   {:else}
-    <p class="muted">
-      Choose a model on the AI helper tab first, then come back.
-      <button type="button" class="more" onclick={() => (aiReady = canUse(loadSettings(), 'tutor'))}>I have done that</button>
-    </p>
+    <p class="muted">Choose a model on the AI helper tab first, then come back.</p>
   {/if}
 </details>
 
@@ -456,10 +457,7 @@
       <span class="muted">Your program is sent to the model you chose on the AI helper tab, and nowhere else.</span>
     </div>
   {:else}
-    <p class="muted">
-      Nothing here needs AI. If you want it, choose a model on the AI helper tab first, then come back.
-      <button type="button" class="more" onclick={() => (aiReady = canUse(loadSettings(), 'tutor'))}>I have done that</button>
-    </p>
+    <p class="muted">Nothing here needs AI. If you want it, choose a model on the AI helper tab first, then come back.</p>
   {/if}
   {#if aiError}<p class="notice bad" role="alert">{aiError}</p>{/if}
   {#if aiText}
