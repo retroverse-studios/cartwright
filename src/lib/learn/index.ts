@@ -10,17 +10,25 @@ let worker: Worker | null = null;
 let nextId = 1;
 const pending = new Map<number, { resolve: (a: Analysis) => void; reject: (e: Error) => void }>();
 
-function stop(reason: string) {
+function stop(reason: string, expected?: Worker) {
+  if (expected && worker !== expected) return;
   worker?.terminate();
   worker = null;
-  for (const p of pending.values()) p.reject(new Error(reason));
+  const entries = [...pending.values()];
   pending.clear();
+  for (const p of entries) p.reject(new Error(reason));
+}
+
+/** Terminates the Learn worker and cancels any in-flight analysis. */
+export function terminateLearnWorker(): void {
+  stop('Reading the file was cancelled.');
 }
 
 function getWorker(): Worker {
   if (worker) return worker;
   const w = new LearnWorker();
   w.onmessage = (e: MessageEvent<{ id: number; analysis?: Analysis; error?: string }>) => {
+    if (worker !== w) return;
     const p = pending.get(e.data.id);
     pending.delete(e.data.id);
     if (!p) return;
@@ -29,30 +37,48 @@ function getWorker(): Worker {
   };
   w.onerror = (e) => {
     e.preventDefault();
-    stop('Reading the file stopped unexpectedly.');
+    stop('Reading the file stopped unexpectedly.', w);
+  };
+  w.onmessageerror = () => {
+    stop('Reading the file returned an unreadable result.', w);
   };
   worker = w;
   return w;
 }
 
 /** Studies a cartridge file: its assembly, a plain-words summary, and what it draws. */
-export function analyzeInWorker(rom: Uint8Array, name: string): Promise<Analysis> {
+export function analyzeInWorker(rom: Uint8Array, name: string, signal?: AbortSignal): Promise<Analysis> {
+  if (signal?.aborted) return Promise.reject(new DOMException('Cancelled.', 'AbortError'));
+  // Cancel any earlier in-flight analysis so queued jobs do not starve or time out.
+  if (pending.size > 0) stop('Replaced by a newer cartridge.');
   const id = nextId++;
   return new Promise((resolve, reject) => {
+    const w = getWorker();
+    const onAbort = () => {
+      if (!pending.has(id)) return;
+      pending.delete(id);
+      clearTimeout(timer);
+      stop('Cancelled.', w);
+      reject(new DOMException('Cancelled.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
-      if (pending.has(id)) stop('Reading the file took too long and was stopped.');
+      if (pending.has(id)) stop('Reading the file took too long and was stopped.', w);
     }, TIMEOUT_MS);
     pending.set(id, {
       resolve: (a) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         resolve(a);
       },
       reject: (e) => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
         reject(e);
       },
     });
-    // Send a copy, so the caller can still play the ROM.
-    getWorker().postMessage({ id, rom: new Uint8Array(rom), name });
+    // Transfer a copy's buffer so the caller keeps its own ROM without a double copy.
+    const copy = new Uint8Array(rom);
+    w.postMessage({ id, rom: copy, name }, [copy.buffer]);
   });
 }

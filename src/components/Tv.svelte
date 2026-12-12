@@ -20,7 +20,7 @@
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('resize', onResize);
-      void emulator?.stop();
+      void emulator?.dispose();
     };
   });
 

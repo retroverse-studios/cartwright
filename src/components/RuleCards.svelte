@@ -126,7 +126,21 @@
         {/if}
         {#if rule.when.type === 'timer'}
           <span>every</span>
-          <input class="seconds" type="number" min="1" max="60" bind:value={rule.when.seconds} aria-label="Seconds" />
+          <input
+            class="seconds"
+            type="number"
+            min="1"
+            max="60"
+            value={rule.when.seconds}
+            oninput={(e) => {
+              const n = Number((e.currentTarget as HTMLInputElement).value);
+              if (Number.isFinite(n) && n >= 1) rule.when.seconds = Math.min(60, Math.round(n));
+            }}
+            onblur={(e) => {
+              (e.currentTarget as HTMLInputElement).value = String(rule.when.seconds);
+            }}
+            aria-label="Seconds"
+          />
           <span>{rule.when.seconds === 1 ? 'second' : 'seconds'}</span>
         {/if}
         <button type="button" class="quiet small remove" onclick={() => rules.splice(r, 1)}>
@@ -134,7 +148,7 @@
         </button>
       </div>
 
-      {#each rule.then as action, a}
+      {#each rule.then as action, a (action)}
         <div class="line then">
           <span class="word">{a === 0 ? 'then' : 'and'}</span>
           <select bind:value={action.type} aria-label="Do this">

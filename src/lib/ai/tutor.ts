@@ -42,7 +42,8 @@ export function gameFacts(project: Project): string[] {
 
 export async function askTutor(settings: AiSettings, project: Project, question: string, options: AskOptions = {}): Promise<string> {
   if (!allows(settings, 'tutor')) throw new AiError('The AI is turned off. Choose a level on the AI helper tab.');
-  if (!question.trim()) throw new AiError('Ask a question first.');
-  const user = ['My game so far:', ...gameFacts(project).map((f) => `- ${f}`), '', 'My question:', question.trim()].join('\n');
+  const trimmed = question.trim().slice(0, 2000);
+  if (!trimmed) throw new AiError('Ask a question first.');
+  const user = ['My game so far:', ...gameFacts(project).map((f) => `- ${f}`), '', 'My question:', trimmed].join('\n');
   return askText(settings, TUTOR_SYSTEM, user, options);
 }

@@ -72,27 +72,48 @@ export function stillPicture(frame: Frame): string {
  * 128 colours, so every colour fits in the GIF's 256 and nothing is lost.
  */
 export function gifBytes(frames: Frame[], delayMs = 33): Uint8Array {
+  if (frames.length === 0) throw new Error('Cannot make a GIF with no frames.');
   const gif = GIFEncoder();
   const colours = new Map<number, number>();
   const palette: number[][] = [];
+  const nearestColor = (r: number, g: number, b: number) => {
+    let best = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < palette.length; i++) {
+      const [pr, pg, pb] = palette[i];
+      const d = (pr - r) ** 2 + (pg - g) ** 2 + (pb - b) ** 2;
+      if (d < bestDist) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    return best;
+  };
   const indexed = frames.map((frame) => {
-    const pixels = widen(frame);
-    const index = new Uint8Array(pixels.length);
-    for (let i = 0; i < pixels.length; i++) {
-      const v = pixels[i];
+    const index = new Uint8Array(frame.width * 2 * frame.height);
+    for (let i = 0; i < frame.pixels.length; i++) {
+      const v = frame.pixels[i] | 0xff000000;
       let n = colours.get(v);
       if (n === undefined) {
-        n = palette.length;
+        const r = v & 0xff;
+        const g = (v >>> 8) & 0xff;
+        const b = (v >>> 16) & 0xff;
+        if (palette.length < 256) {
+          n = palette.length;
+          palette.push([r, g, b]);
+        } else {
+          n = nearestColor(r, g, b);
+        }
         colours.set(v, n);
-        palette.push([v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff]);
       }
-      index[i] = n;
+      index[i * 2] = n;
+      index[i * 2 + 1] = n;
     }
     return index;
   });
-  // One palette for the whole clip, padded to a power of two as GIF needs.
+  // One palette for the whole clip, padded to a power of two (max 256) as GIF needs.
   let size = 2;
-  while (size < palette.length) size *= 2;
+  while (size < palette.length && size < 256) size *= 2;
   while (palette.length < size) palette.push([0, 0, 0]);
   indexed.forEach((index, i) => {
     gif.writeFrame(index, frames[i].width * 2, frames[i].height, { palette: i === 0 ? palette : undefined, delay: delayMs, repeat: 0 });
@@ -108,19 +129,23 @@ export function gifPicture(frames: Frame[]): string {
   return `data:image/gif;base64,${btoa(text)}`;
 }
 
-/** An uploaded picture, made no wider than 1280 dots and saved as a data URL. */
+/** An uploaded picture, made no wider or taller than 1280 dots and saved as a data URL. */
 export async function readUpload(file: File): Promise<string> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1280 / bitmap.width);
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  const png = canvas.toDataURL('image/png');
-  if (png.length <= UPLOAD_LIMIT) return png;
-  for (const quality of [0.9, 0.8, 0.65]) {
-    const jpeg = canvas.toDataURL('image/jpeg', quality);
-    if (jpeg.length <= UPLOAD_LIMIT) return jpeg;
+  try {
+    const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height, 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const png = canvas.toDataURL('image/png');
+    if (png.length <= UPLOAD_LIMIT) return png;
+    for (const quality of [0.9, 0.8, 0.65]) {
+      const jpeg = canvas.toDataURL('image/jpeg', quality);
+      if (jpeg.length <= UPLOAD_LIMIT) return jpeg;
+    }
+    throw new Error('That picture is too big even when shrunk. Try a smaller one.');
+  } finally {
+    bitmap.close();
   }
-  throw new Error('That picture is too big even when shrunk. Try a smaller one.');
 }

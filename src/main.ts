@@ -3,8 +3,7 @@ import App from './App.svelte';
 import './app.css';
 import { startAi } from './lib/ai';
 
-// The AI keys are read first, from the keychain in the desktop app, so every
-// tab can use them as soon as it opens. A failure only means no key.
-startAi()
-  .catch(() => {})
-  .finally(() => mount(App, { target: document.getElementById('app')! }));
+// Mount immediately so a slow or prompting OS keychain never leaves a blank window;
+// AI keys hydrate asynchronously and notify subscribed tabs when ready.
+mount(App, { target: document.getElementById('app')! });
+void startAi().catch(() => {});

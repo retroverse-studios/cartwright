@@ -2,8 +2,8 @@
   // The Share tab: make one HTML file that plays the game, to email or put
   // on the web. A play page is just the game; a landing page adds a picture,
   // words about the game, how to play, a download and credits.
-  import { onMount } from 'svelte';
-  import { AiError, allows, canUse, loadSettings, modelName } from '../lib/ai';
+  import { onDestroy, onMount } from 'svelte';
+  import { AiError, allows, canUse, loadSettings, modelName, onAiKeysLoaded } from '../lib/ai';
   import { chooseFile, saveFile } from '../lib/files';
   import { addSource, ART_LICENCES, CODE_LICENCES, newId, today, type HeroKind, type Project } from '../lib/project';
   import { LICENCE_INFO, licenceNotice } from '../lib/licence';
@@ -20,8 +20,25 @@
   let note = $state('');
   let error = $state('');
   // Writing the words for you is a suggestion, so the Tutor level does not offer it.
-  const aiReady = canUse(loadSettings(), 'suggest');
+  let aiReady = $state(canUse(loadSettings(), 'suggest'));
   const aiAllowed = allows(loadSettings(), 'suggest');
+  let draftController: AbortController | null = null;
+  let unmounted = false;
+  let capturedRom: Uint8Array | null = null;
+  let capturedTitle = false;
+
+  onMount(() => {
+    const off = onAiKeysLoaded(() => (aiReady = canUse(loadSettings(), 'suggest')));
+    if (project.share.hero.kind !== 'upload') void takePictures();
+    return off;
+  });
+  onDestroy(() => {
+    unmounted = true;
+    draftController?.abort();
+  });
+
+  const sameRom = (a: Uint8Array | null, b: Uint8Array) =>
+    a !== null && a.length === b.length && a.every((v, i) => v === b[i]);
   const steps = $derived(howToPlay(project));
   const copied = $derived(project.share.sources.filter((s) => s.kind === 'cartridge'));
   const hasAi = $derived(project.share.sources.some((s) => s.kind === 'ai'));
@@ -40,24 +57,28 @@
   let pictureNote = $state('');
 
   async function takePictures(rom?: Uint8Array | null) {
+    if (rom && pictures && sameRom(capturedRom, rom) && capturedTitle === project.title.enabled) return;
     taking = true;
     pictureNote = '';
     try {
       rom ??= await buildMine();
+      if (unmounted) return;
       if (!rom) {
         pictureNote = 'The game does not build yet, so there is nothing to take pictures of.';
         return;
       }
       const hero = await import('../lib/hero');
       const capture = await hero.captureGame(rom, project.title.enabled);
+      if (unmounted) return;
       pictures = { moments: capture.moments.map(hero.stillPicture), gif: hero.gifPicture(capture.clip) };
+      capturedRom = rom.slice();
+      capturedTitle = project.title.enabled;
     } catch (e) {
-      pictureNote = `The pictures could not be taken: ${(e as Error).message ?? e}`;
+      if (!unmounted) pictureNote = `The pictures could not be taken: ${(e as Error).message ?? e}`;
     } finally {
-      taking = false;
+      if (!unmounted) taking = false;
     }
   }
-  onMount(() => void takePictures());
 
   async function upload() {
     const file = await chooseFile('image/*');
@@ -95,10 +116,15 @@
       }
       const [{ default: player }, share] = await Promise.all([import('../generated/player.js?raw'), import('../lib/share')]);
       const snapshot = $state.snapshot(project) as Project;
+      let hero: Hero | undefined;
+      if (kind === 'landing') {
+        if (snapshot.share.hero.kind !== 'upload') await takePictures(rom);
+        hero = heroForPage();
+      }
       const html =
         kind === 'play'
           ? share.playPage({ project: snapshot, rom, player })
-          : share.landingPage({ project: snapshot, rom, player, hero: (await takePictures(rom), heroForPage()) });
+          : share.landingPage({ project: snapshot, rom, player, hero });
       const name = `${fileStem(snapshot)}${kind === 'play' ? '-play' : ''}.html`;
       if (await saveFile(name, html, { description: 'Web page', extensions: ['html'] })) {
         note = `Saved ${name} (${Math.round(html.length / 1024)} KB). Open it in any web browser to play.`;
@@ -111,11 +137,15 @@
   }
 
   async function draft() {
+    draftController?.abort();
+    const ctrl = new AbortController();
+    draftController = ctrl;
     busy = 'draft';
     error = '';
     try {
       const { draftBlurb } = await import('../lib/ai/blurb');
-      const blurb = await draftBlurb(loadSettings(), { name: gameName(project), facts: steps });
+      const blurb = await draftBlurb(loadSettings(), { name: gameName(project), facts: steps }, { signal: ctrl.signal });
+      if (unmounted) return;
       if (blurb.tagline) project.share.tagline = blurb.tagline;
       if (blurb.description) project.share.description = blurb.description;
       addSource(project.share, { key: 'ai-words', kind: 'ai', what: 'A first draft of the tagline and description', from: `The AI helper, using ${modelName(loadSettings())}` });

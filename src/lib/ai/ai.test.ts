@@ -433,4 +433,28 @@ describe('testing the connection and finding models', () => {
     expect(isLocalUrl('https://evil.example/?x=//localhost/')).toBe(false);
     expect(isAnthropicItself('HTTPS://API.ANTHROPIC.COM:443/')).toBe(true);
   });
+
+  it('refuses connection tests when AI level is off and handles non-JSON/truncated replies cleanly', async () => {
+    const { testConnection } = await import('./index');
+    await expect(testConnection({ ...anthropic(), level: 'off' })).rejects.toThrow(/turned off/);
+    const { extractJsonObject, truncateAtLine } = await import('./models');
+    expect(truncateAtLine('a'.repeat(500), 100)).toHaveLength(100);
+    expect(extractJsonObject('Here is {a note} and the design: {"name":"Hi"} trailing')).toEqual({ name: 'Hi' });
+    expect(() => extractJsonObject('42')).toThrow();
+    const { parseBlurb } = await import('./blurb');
+    expect(parseBlurb('TAGLINE: Fun\nDESCRIPTION:\nLine one. Description: still kept.')).toEqual({
+      tagline: 'Fun',
+      description: 'Line one. Description: still kept.',
+    });
+  });
+
+  it('regrids fine-detail projects cleanly in projectToDesign and accepts lowercase x pixels', async () => {
+    const { changeDetail } = await import('../project');
+    const fine = changeDetail(defaultProject(), 'fine');
+    const design = projectToDesign(fine);
+    expect(design.playfield).toHaveLength(11);
+    design.player.picture = ['..xxxx..', '.xxxxxx.'];
+    const { project } = designToProject(design);
+    expect(project.player.sprite.rows[0].slice(2, 6)).toEqual([true, true, true, true]);
+  });
 });

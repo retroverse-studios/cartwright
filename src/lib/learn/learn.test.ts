@@ -180,4 +180,32 @@ suite('seeing what a game draws', () => {
     // The tiny program sets one row of pixels and leaves it on: not a sprite.
     expect(look.sprites).toEqual([]);
   });
+
+  it('decodes RIOT timer registers using read/write direction and avoids dangling BIT-skip labels', async () => {
+    const { lookUp } = await import('./hardware');
+    expect(lookUp(0x294, true).name).toBe('TIM1T');
+    expect(lookUp(0x294, false).name).toBe('INTIM');
+    expect(lookUp(0x284, false).name).toBe('INTIM');
+    expect(lookUp(0x284, true).name).toBe('$0284');
+    expect(lookUp(0x285, false).name).toBe('TIMINT');
+
+    // Construct a 2K ROM with a BIT $xxxx skip trick (BNE jumping into operand byte of BIT).
+    const { disassemble } = await import('./disasm');
+    const rom = new Uint8Array(2048);
+    // $F800: BNE $F803 (+1 -> lands on byte 1 of BIT $01A9 at $F802)
+    // $F802: 2C A9 01  (BIT $01A9) -> skipping to $F803 would be LDA #$01
+    // $F805: 4C 00 F8  (JMP $F800)
+    rom[0] = 0xd0; rom[1] = 0x01;
+    rom[2] = 0x2c; rom[3] = 0xa9; rom[4] = 0x01;
+    rom[5] = 0x4c; rom[6] = 0x00; rom[7] = 0xf8;
+    rom[2044] = 0x00; rom[2045] = 0xf8;
+    rom[2046] = 0x00; rom[2047] = 0xf8;
+    const d = disassemble(rom);
+    // No branch should reference an undefined L_F803 label.
+    const defined = new Set(d.lines.map((l) => l.label).filter(Boolean));
+    for (const line of d.lines) {
+      const m = /\b(L_[0-9A-F]{4})\b/.exec(line.text);
+      if (m) expect(defined.has(m[1])).toBe(true);
+    }
+  });
 });

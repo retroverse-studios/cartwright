@@ -1,9 +1,11 @@
 <script lang="ts">
   // The AI helper. How much it may do is the level: off, a tutor that only
   // explains, suggestions you accept or not, or building games outright.
-  import { AiError, allows, designGame, isReady, loadSettings, modelName, saveSettings, type AiLevel } from '../lib/ai';
+  import { onDestroy, onMount } from 'svelte';
+  import { AiError, allows, designGame, isReady, loadSettings, modelName, onAiKeysLoaded, saveSettings, type AiLevel } from '../lib/ai';
   import { askTutor } from '../lib/ai/tutor';
   import { describeChanges } from '../lib/changes';
+  import { generate } from '../lib/codegen';
   import { forgetKeys, keyPlace, setRemember, type KeyPlace } from '../lib/ai/secrets';
   import { findModels as askForModels, testConnection } from '../lib/ai';
   import { ANTHROPIC_MODELS, ANTHROPIC_PRESETS, isAnthropicItself } from '../lib/ai/models';
@@ -87,6 +89,24 @@
   let result = $state<{ explanation: string; notes: string[] } | null>(null);
   let previous = $state<Project | null>(null);
   let controller: AbortController | null = null;
+  let modelsController: AbortController | null = null;
+  let testController: AbortController | null = null;
+  let activeClock: ReturnType<typeof setInterval> | null = null;
+
+  onMount(() =>
+    onAiKeysLoaded(() => {
+      const loaded = loadSettings();
+      if (!settings.anthropicKey && loaded.anthropicKey) settings.anthropicKey = loaded.anthropicKey;
+      if (!settings.openaiKey && loaded.openaiKey) settings.openaiKey = loaded.openaiKey;
+    }),
+  );
+
+  onDestroy(() => {
+    controller?.abort();
+    modelsController?.abort();
+    testController?.abort();
+    if (activeClock) clearInterval(activeClock);
+  });
   /** At the Suggest level: the design waiting for a yes or no. */
   let proposal = $state<{ project: Project; explanation: string; notes: string[]; changes: string[]; change: boolean } | null>(null);
   let question = $state('');
@@ -98,6 +118,8 @@
     busy = true;
     seconds = 0;
     const clock = setInterval(() => seconds++, 1000);
+    activeClock = clock;
+    controller?.abort();
     controller = new AbortController();
     try {
       await job(controller.signal);
@@ -105,6 +127,7 @@
       if ((e as Error).name !== 'AbortError') error = e instanceof AiError ? e.message : `Something went wrong: ${(e as Error).message ?? e}`;
     } finally {
       clearInterval(clock);
+      if (activeClock === clock) activeClock = null;
       controller = null;
       busy = false;
     }
@@ -117,9 +140,22 @@
       const answer = await designGame($state.snapshot(settings), { idea, change: change ? current : undefined }, { signal });
       // The model does not write music, title screens or extra screens, so those stay as they were.
       const next = changeDetail(
-        { ...answer.project, song: current.song, playSong: current.playSong, title: changeDetail(current, 'standard').title, share: current.share, moreScreens: current.moreScreens },
+        {
+          ...answer.project,
+          song: current.song,
+          playSong: current.playSong,
+          title: changeDetail(current, 'standard').title,
+          share: current.share,
+          moreScreens: changeDetail(current, 'standard').moreScreens,
+        },
         current.detail,
       );
+      // Re-check variable limits once the kept tune, title and detail are merged back in.
+      try {
+        generate(next);
+      } catch (e) {
+        throw new AiError(`The new design combined with your current tune or title does not fit: ${(e as Error).message}`);
+      }
       if (settings.level === 'suggest') {
         proposal = { project: next, explanation: answer.explanation, notes: answer.notes, changes: describeChanges(current, next), change };
       } else {
@@ -185,9 +221,11 @@
   }
 
   async function findModels() {
+    modelsController?.abort();
+    modelsController = new AbortController();
     modelsNote = 'Looking…';
     try {
-      models = await askForModels($state.snapshot(settings));
+      models = await askForModels($state.snapshot(settings), { signal: modelsController.signal });
       modelsNote = models.length ? `Found ${models.length}. Pick one in the Model box.` : 'The service listed no models.';
       const model = settings.provider === 'anthropic' ? settings.anthropicModel : settings.openaiModel;
       if (models.length && !models.includes(model.trim())) {
@@ -195,21 +233,28 @@
         else settings.openaiModel = models[0];
       }
     } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
       models = [];
       modelsNote = e instanceof AiError ? e.message : 'Could not get the list.';
+    } finally {
+      modelsController = null;
     }
   }
 
   async function test() {
+    testController?.abort();
+    testController = new AbortController();
     testing = true;
     testNote = null;
     try {
-      const { reply, seconds } = await testConnection($state.snapshot(settings));
+      const { reply, seconds } = await testConnection($state.snapshot(settings), { signal: testController.signal });
       testNote = { good: true, text: `It works. ${modelName(settings)} answered "${reply}" in ${seconds} seconds.` };
     } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
       testNote = { good: false, text: e instanceof AiError ? e.message : `It did not work: ${(e as Error).message ?? e}` };
     } finally {
       testing = false;
+      testController = null;
     }
   }
 </script>

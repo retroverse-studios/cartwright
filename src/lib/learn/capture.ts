@@ -136,14 +136,24 @@ function toScreen(frame: LineRecord[]): CapturedScreen | null {
 
   // Cartwright's playfield is the middle 32 of the machine's 40 blocks.
   const edgeUsed = picture.some((line) => line.blocks.some((on, i) => on && (i < 4 || i >= 36)));
-  const column = (c: number) => (edgeUsed ? Math.floor((c * 40) / PLAYFIELD_WIDTH) : c + 4);
+  const colRange = (c: number): [number, number] => {
+    if (!edgeUsed) return [c + 4, c + 5];
+    const from = Math.floor((c * 40) / PLAYFIELD_WIDTH);
+    const to = Math.max(from + 1, Math.floor(((c + 1) * 40) / PLAYFIELD_WIDTH));
+    return [from, to];
+  };
+  const cellOn = (blocks: boolean[], c: number) => {
+    const [from, to] = colRange(c);
+    for (let i = from; i < to && i < blocks.length; i++) if (blocks[i]) return true;
+    return false;
+  };
 
   const playfield = Array.from({ length: PLAYFIELD_HEIGHT }, (_, row) => {
     const from = Math.floor((row * picture.length) / PLAYFIELD_HEIGHT);
     const to = Math.max(from + 1, Math.floor(((row + 1) * picture.length) / PLAYFIELD_HEIGHT));
     return Array.from({ length: PLAYFIELD_WIDTH }, (_, c) => {
       let on = 0;
-      for (let y = from; y < to && y < picture.length; y++) if (picture[y].blocks[column(c)]) on++;
+      for (let y = from; y < to && y < picture.length; y++) if (cellOn(picture[y].blocks, c)) on++;
       return on * 2 >= Math.min(to, picture.length) - from;
     });
   });
@@ -154,7 +164,7 @@ function toScreen(frame: LineRecord[]): CapturedScreen | null {
   let wrong = 0;
   picture.forEach((line, y) => {
     const row = Math.min(PLAYFIELD_HEIGHT - 1, Math.floor((y * PLAYFIELD_HEIGHT) / picture.length));
-    for (let c = 0; c < PLAYFIELD_WIDTH; c++) if (line.blocks[column(c)] !== playfield[row][c]) wrong++;
+    for (let c = 0; c < PLAYFIELD_WIDTH; c++) if (cellOn(line.blocks, c) !== playfield[row][c]) wrong++;
   });
   const detailed = wrong > picture.length * PLAYFIELD_WIDTH * 0.03;
   if (detailed) notes.push('it has finer detail than 11 rows can show');
@@ -244,6 +254,9 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
   // line it controls, so playfields that change half way across come out
   // right. The beam position is re-read every time, because a program can
   // reset the chip's line counter (most do, once, while starting up).
+  if (typeof chip._hctr !== 'number') {
+    throw new Error('Emulator horizontal counter (_hctr) is unavailable.');
+  }
   const runTo = (position: number) => {
     const clocks = (position - chip._hctr + CLOCKS_PER_LINE) % CLOCKS_PER_LINE;
     if (clocks > 0) machine.tick(clocks);

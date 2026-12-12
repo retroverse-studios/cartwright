@@ -19,9 +19,14 @@
     try {
       const found = await check({ timeout: 10_000 });
       if (found) {
+        if (update && update !== found) void update.close();
         update = found;
         stage = 'available';
       } else {
+        if (update) {
+          void update.close();
+          update = null;
+        }
         stage = asked ? 'none' : 'idle';
       }
     } catch (e) {
@@ -37,7 +42,13 @@
     return look();
   }
 
-  onMount(() => void look());
+  onMount(() => {
+    void look();
+    return () => {
+      void update?.close();
+      update = null;
+    };
+  });
 
   async function install() {
     if (!update) return;

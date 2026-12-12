@@ -2,6 +2,7 @@
 // Optional: the Learn tab's built-in notes work without it.
 import type { AskOptions } from './types';
 import { askText, type AiSettings } from './index';
+import { truncateAtLine } from './models';
 
 export interface ProgramToExplain {
   /** What Cartwright worked out by itself, as plain sentences. */
@@ -56,9 +57,8 @@ export type ExplainKind = 'code' | 'design';
 
 export async function explainProgram(settings: AiSettings, program: ProgramToExplain, options: AskOptions = {}, kind: ExplainKind = 'code'): Promise<Explanation> {
   const limit = LIMIT[settings.provider];
-  let listing = program.listing;
-  const shortened = listing.length > limit;
-  if (shortened) listing = listing.slice(0, listing.lastIndexOf('\n', limit));
+  const shortened = program.listing.length > limit;
+  const listing = shortened ? truncateAtLine(program.listing, limit) : program.listing;
 
   const user = [
     'Facts the tool is sure of:',
@@ -106,7 +106,7 @@ You are their tutor, so they learn by doing. These rules replace the one above a
 export async function explainSource(settings: AiSettings, program: SourceToExplain, options: AskOptions = {}): Promise<Explanation> {
   const limit = LIMIT[settings.provider];
   const shortened = program.source.length > limit;
-  const source = shortened ? program.source.slice(0, program.source.lastIndexOf('\n', limit)) : program.source;
+  const source = shortened ? truncateAtLine(program.source, limit) : program.source;
   const numbered = source
     .split('\n')
     .map((line, i) => `${String(i + 1).padStart(4)}  ${line}`)

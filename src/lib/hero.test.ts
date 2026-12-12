@@ -16,4 +16,13 @@ describe('gifBytes', () => {
     const table = Array.from(bytes.slice(13, 13 + 12));
     expect(table).toEqual([255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0]);
   });
+
+  it('rejects empty frame arrays and caps palettes at 256 colours', () => {
+    expect(() => gifBytes([])).toThrow(/no frames/);
+    const pixels = new Uint32Array(300);
+    for (let i = 0; i < 300; i++) pixels[i] = 0xff000000 | (i * 0x010101 & 0xffffff) | ((i & 0xff) << 16) | (((i * 7) & 0xff) << 8) | ((i * 13) & 0xff);
+    const bytes = gifBytes([{ width: 20, height: 15, pixels }]);
+    expect(new TextDecoder().decode(bytes.slice(0, 6))).toBe('GIF89a');
+    expect(bytes[bytes.length - 1]).toBe(0x3b);
+  });
 });

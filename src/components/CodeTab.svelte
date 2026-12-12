@@ -1,9 +1,9 @@
 <script lang="ts">
   // The Code tab: write batari Basic or assembly language yourself, see what
   // is wrong with it in plain words, and run it in the same game screen.
-  import { untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import CodeEditor from './CodeEditor.svelte';
-  import { AiError, allows, canUse, loadSettings } from '../lib/ai';
+  import { AiError, allows, canUse, loadSettings, onAiKeysLoaded } from '../lib/ai';
   import { explainSource } from '../lib/ai/explain';
   import { coach, type Check, type CoachAsk, type CoachTurn } from '../lib/ai/coach';
   import { setCartridge, sizeName, type CartridgeSize } from '../lib/cartridge';
@@ -191,15 +191,24 @@
   // Off hides this part; a tutor gives hints instead of corrected lines.
   const aiOff = !allows(loadSettings(), 'tutor');
   const tutor = loadSettings().level === 'tutor';
-  let controller: AbortController | null = null;
+  let aiController: AbortController | null = null;
+  let coachController: AbortController | null = null;
+
+  onMount(() => onAiKeysLoaded(() => (aiReady = canUse(loadSettings(), 'tutor'))));
+  onDestroy(() => {
+    aiController?.abort();
+    coachController?.abort();
+  });
 
   async function askAi() {
     aiReady = canUse(loadSettings(), 'tutor');
     if (!aiReady) return;
+    aiController?.abort();
     aiBusy = true;
     aiError = '';
     aiText = '';
-    controller = new AbortController();
+    const ctrl = new AbortController();
+    aiController = ctrl;
     try {
       const timing = result?.ok ? result.timing : undefined;
       const answer = await explainSource(
@@ -210,14 +219,16 @@
           problems: result && !result.ok ? result.errors : [],
           timingNote: timing && !timing.steady ? timingText(timing).text : undefined,
         },
-        { signal: controller.signal },
+        { signal: ctrl.signal },
       );
       aiText = answer.text + (answer.shortened ? '\n\nOnly the first part of the program was sent, because it is long.' : '');
     } catch (e) {
       if ((e as Error).name !== 'AbortError') aiError = e instanceof AiError ? e.message : `The model could not be reached. ${String((e as Error).message ?? e)}`;
     } finally {
-      aiBusy = false;
-      controller = null;
+      if (aiController === ctrl) {
+        aiBusy = false;
+        aiController = null;
+      }
     }
   }
 
@@ -238,9 +249,11 @@
 
   async function askCoach(ask: CoachAsk) {
     if (!canUse(loadSettings(), 'tutor')) return;
+    coachController?.abort();
     coachBusy = true;
     coachError = '';
-    controller = new AbortController();
+    const ctrl = new AbortController();
+    coachController = ctrl;
     try {
       // Judge the program as it is now, not as it was at the last automatic build.
       clearTimeout(timer);
@@ -251,7 +264,7 @@
         { language, source: current.source, check: checkOf(result), turns: $state.snapshot(turns), before: ask === 'task' ? undefined : taskStart },
         ask,
         question,
-        { signal: controller.signal },
+        { signal: ctrl.signal },
       );
       turns.push({ who: 'learner', text: said }, { who: 'tutor', text: answer });
       if (ask === 'task') taskStart = current.source;
@@ -259,8 +272,10 @@
     } catch (e) {
       if ((e as Error).name !== 'AbortError') coachError = e instanceof AiError ? e.message : `The model could not be reached. ${String((e as Error).message ?? e)}`;
     } finally {
-      coachBusy = false;
-      controller = null;
+      if (coachController === ctrl) {
+        coachBusy = false;
+        coachController = null;
+      }
     }
   }
 
@@ -318,7 +333,7 @@
 
 {#if note}<p class="notice">{note}</p>{/if}
 
-{#key `${current.id}:${language}`}
+{#key current.id}
   <CodeEditor bind:this={editor} bind:value={current.source} {language} {problems} />
 {/key}
 
@@ -410,7 +425,7 @@
       {/if}
       {#if coachBusy}
         <span class="muted" role="status">Thinking…</span>
-        <button type="button" class="small quiet" onclick={() => controller?.abort()}>Cancel</button>
+        <button type="button" class="small quiet" onclick={() => coachController?.abort()}>Cancel</button>
       {/if}
     </div>
     <form class="row ask" onsubmit={(e) => (e.preventDefault(), askCoach('question'))}>
@@ -437,7 +452,7 @@
       <button type="button" class="small" onclick={askAi} disabled={aiBusy || building}>
         {aiBusy ? 'Thinking…' : needsFixing ? (tutor ? 'Give me a hint' : 'Help me fix it') : 'Explain this program'}
       </button>
-      {#if aiBusy}<button type="button" class="small quiet" onclick={() => controller?.abort()}>Cancel</button>{/if}
+      {#if aiBusy}<button type="button" class="small quiet" onclick={() => aiController?.abort()}>Cancel</button>{/if}
       <span class="muted">Your program is sent to the model you chose on the AI helper tab, and nowhere else.</span>
     </div>
   {:else}
