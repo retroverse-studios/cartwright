@@ -105,7 +105,9 @@ export interface Player {
 
 /** How the second sprite moves on its own. */
 export type Behavior = 'still' | 'chase' | 'patrol-h' | 'patrol-v';
+export const BEHAVIORS: Behavior[] = ['still', 'chase', 'patrol-h', 'patrol-v'];
 export type Pace = 'slow' | 'medium' | 'fast';
+export const PACES: Pace[] = ['slow', 'medium', 'fast'];
 
 /** The second sprite: an enemy, a coin, a key... whatever the rules make it. */
 export interface Enemy {
@@ -313,6 +315,12 @@ export interface HeroChoice {
 
 /** The largest uploaded picture kept, as a data URL, so projects stay small enough to save. */
 export const UPLOAD_LIMIT = 1_500_000;
+
+/** Strict raster base64 data URL check (rejects SVG, HTML/quote breakouts, and non-base64). */
+const RASTER_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+export function isSafeImageDataUrl(value: unknown): value is string {
+  return typeof value === 'string' && RASTER_DATA_URL.test(value);
+}
 
 export function defaultShare(): ShareInfo {
   return {

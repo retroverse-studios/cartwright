@@ -3,7 +3,7 @@
 // nothing installed. A play page is just the game; a landing page adds a
 // picture, a description, how to play, a download and credits.
 import { LICENCE_INFO, licenceNotice } from './licence';
-import type { Action, Project, Rule } from './project';
+import { isSafeImageDataUrl, type Action, type Project, type Rule } from './project';
 
 export interface SharedGame {
   project: Project;
@@ -27,7 +27,9 @@ export interface Hero {
 const SLIDE_SECONDS = 4;
 
 function heroHtml(hero: Hero, name: string): string {
-  const n = hero.pictures.length;
+  const pictures = hero.pictures.filter(isSafeImageDataUrl);
+  const n = pictures.length;
+  if (n === 0) return '';
   const total = n * SLIDE_SECONDS;
   const css: string[] = [];
   const animations = (i: number) => {
@@ -49,8 +51,8 @@ function heroHtml(hero: Hero, name: string): string {
   }
   css.push('@media (prefers-reduced-motion: reduce) { #tv .poster { animation: none !important; opacity: 1 } #tv .poster ~ .poster { display: none } }');
   if (!hero.pixelated) css.push('#tv .poster { image-rendering: auto }');
-  const images = hero.pictures
-    .map((src, i) => `<img class="poster" src="${src}" alt="${i === 0 ? `A picture of ${escapeHtml(name)}` : ''}"${animations(i)}>`)
+  const images = pictures
+    .map((src, i) => `<img class="poster" src="${escapeHtml(src)}" alt="${i === 0 ? `A picture of ${escapeHtml(name)}` : ''}"${animations(i)}>`)
     .join('\n  ');
   return `<style>${css.join('\n')}</style>\n  ${images}`;
 }
@@ -147,9 +149,9 @@ export function fileStem(project: Project): string {
 }
 
 function scripts(game: SharedGame): string {
-  // "<" is escaped inside both scripts so nothing in them can end the tag early.
+  // Prevent closing the script tag or entering HTML5 script-data double-escaped state.
   const data = JSON.stringify({ name: gameName(game.project), rom: base64(game.rom) }).replace(/</g, '\\u003c');
-  const player = game.player.replace(/<\/script/gi, '<\\/script');
+  const player = game.player.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
   return `<script type="application/json" id="cartwright-game">${data}</script>\n<script>${player}</script>`;
 }
 
@@ -182,23 +184,29 @@ footer { margin-top: 40px; color: var(--muted); font-size: 13px; border-top: 1px
 a { color: var(--accent); }
 `;
 
+// Self-contained page: block all network requests, frames and external resources.
+// 'unsafe-eval' is needed by 6502.ts's microevent dispatcher; 'unsafe-inline' by the embedded player.
+const PAGE_CSP =
+  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; child-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'";
+
 function head(title: string, description = ''): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}">
 <title>${escapeHtml(title)}</title>
 ${description ? `<meta name="description" content="${escapeHtml(description)}">\n` : ''}<meta name="generator" content="Cartwright">
 <style>${CSS}</style>
 </head>`;
 }
 
-function tv(name: string, hero?: Hero, play = '&#9654; Play'): string {
+function tv(name: string, hero?: Hero, play = '▶ Play'): string {
   return `<div id="tv" tabindex="0" role="application" aria-label="${escapeHtml(name)}: the game screen. Click it, then use the arrow keys and Space.">
   <canvas></canvas>
   ${hero?.pictures.length ? heroHtml(hero, name) : ''}
-  <button type="button" class="primary start" data-start>${play}</button>
+  <button type="button" class="primary start" data-start>${escapeHtml(play)}</button>
 </div>
 <div class="switches" aria-label="Console switches">
   <button type="button" data-hold="reset" title="Starts the game again">Reset</button>
@@ -214,8 +222,8 @@ const MADE_WITH = 'Made with Cartwright, an Atari 2600 game maker. The emulator 
 function licenceHtml(project: Project): string {
   const { code, art } = project.share.licence;
   const links = [...new Set([code, art])]
-    .filter((l) => LICENCE_INFO[l].url)
-    .map((l) => `<a href="${LICENCE_INFO[l].url}">${escapeHtml(LICENCE_INFO[l].name)}</a>`);
+    .filter((l) => Boolean(LICENCE_INFO[l]?.url))
+    .map((l) => `<a href="${escapeHtml(LICENCE_INFO[l].url)}" rel="noopener noreferrer">${escapeHtml(LICENCE_INFO[l].name)}</a>`);
   return `<p>${licenceNotice(project).map(escapeHtml).join(' ')}</p>${links.length ? `\n<p>The licence${links.length > 1 ? 's' : ''} in full: ${links.join(', ')}.</p>` : ''}`;
 }
 
@@ -260,7 +268,7 @@ export function landingPage(game: SharedGame): string {
 <h1>${escapeHtml(name)}</h1>
 ${tagline.trim() ? `<p class="tagline">${escapeHtml(tagline.trim())}</p>` : ''}
 ${author.trim() ? `<p class="by">By ${escapeHtml(author.trim())}</p>` : '<p class="by">A game for the Atari 2600</p>'}
-${tv(name, game.hero, '&#9654; Play in the browser')}
+${tv(name, game.hero, '▶ Play in the browser')}
 <div class="actions">
   <a class="button" href="${rom}" download="${fileStem(project)}.bin">Download the cartridge (.bin)</a>
 </div>

@@ -52,6 +52,28 @@ describe('the pages', () => {
   it('escapes every special character', () => {
     expect(escapeHtml(`<a href="x">'&'</a>`)).toBe('&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
   });
+
+  it('rejects malicious hero data URLs, escapes script comments and includes a CSP', () => {
+    const p = defaultProject();
+    p.share.licence = { code: 'MIT', art: 'CC-BY-4.0' };
+    const evilPlayer = '/* <!-- comment --> */ console.log("</script>");';
+    const page = landingPage({
+      project: p,
+      rom,
+      player: evilPlayer,
+      hero: {
+        pictures: ['data:image/png," onerror="alert(1)', 'data:image/svg+xml;base64,PHN2Zz4=', 'data:image/png;base64,AAAA'],
+        kenBurns: false,
+        pixelated: true,
+      },
+    });
+    expect(page).toContain('http-equiv="Content-Security-Policy"');
+    expect(page).not.toContain('onerror="alert(1)');
+    expect(page).not.toContain('image/svg+xml');
+    expect(page.match(/class="poster"/g)).toHaveLength(1);
+    expect(page).not.toContain('/* <!-- comment');
+    expect(page).toContain('rel="noopener noreferrer"');
+  });
 });
 
 describe('the AI draft', () => {

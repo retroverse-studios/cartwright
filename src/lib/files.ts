@@ -54,5 +54,9 @@ export function chooseFile(accept: string): Promise<File | null> {
 
 /** A name that is safe as a file name on every system. */
 export function safeFileName(name: string, fallback: string): string {
-  return (name.trim() || fallback).replace(/[^\w.-]+/g, '-');
+  const clean = name
+    .trim()
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/^[.-]+|[.-]+$/g, '');
+  return clean || fallback;
 }

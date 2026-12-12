@@ -205,7 +205,7 @@ export function normalizeSong(raw: unknown): Song {
       fade: typeof c.fade === 'boolean' ? c.fade : true,
       notes: Array.from({ length: steps }, (_, i) => {
         const n = notes[i] as Partial<Note> | null | undefined;
-        if (!n || typeof n.audc !== 'number' || typeof n.audf !== 'number') return null;
+        if (!n || typeof n.audc !== 'number' || !Number.isFinite(n.audc) || typeof n.audf !== 'number' || !Number.isFinite(n.audf)) return null;
         return { audc: clamp(n.audc, 1, 15, 4), audf: clamp(n.audf, 0, 31, 0) };
       }),
     };

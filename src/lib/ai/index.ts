@@ -62,7 +62,8 @@ function readSaved(): Partial<AiSettings> {
     if (raw) {
       const saved = JSON.parse(raw) as Partial<AiSettings>;
       // Saved before there were levels: keep the helper working as it did.
-      if (!AI_LEVELS.includes(saved.level as AiLevel)) saved.level = 'build';
+      if (saved.level === undefined) saved.level = 'build';
+      else if (!AI_LEVELS.includes(saved.level as AiLevel)) saved.level = 'suggest';
       return saved;
     }
   } catch {
@@ -94,11 +95,15 @@ export function loadSettings(): AiSettings {
   return { ...defaultSettings(), ...readSaved(), anthropicKey: getKey('anthropic'), openaiKey: getKey('openai') };
 }
 
-/** Saves the settings, and any key that changed in its own safe place. */
-export function saveSettings(settings: AiSettings): void {
+/** Saves non-key settings synchronously and persists changed keys asynchronously. */
+export function saveSettings(settings: AiSettings, onKeyError?: (error: unknown) => void): void {
   writeSaved(settings);
-  if (settings.anthropicKey.trim() !== getKey('anthropic')) void setKey('anthropic', settings.anthropicKey);
-  if (settings.openaiKey.trim() !== getKey('openai')) void setKey('openai', settings.openaiKey);
+  if (settings.anthropicKey.trim() !== getKey('anthropic')) {
+    setKey('anthropic', settings.anthropicKey).catch((e) => onKeyError?.(e));
+  }
+  if (settings.openaiKey.trim() !== getKey('openai')) {
+    setKey('openai', settings.openaiKey).catch((e) => onKeyError?.(e));
+  }
 }
 
 /** True when a model is set up. Whether the level allows a use is `allows`. */

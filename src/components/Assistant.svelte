@@ -15,12 +15,35 @@
   }
   let { project = $bindable() }: Props = $props();
 
-  let settings = $state(loadSettings());
-  $effect(() => saveSettings($state.snapshot(settings)));
+  const initialSettings = loadSettings();
+  let settings = $state(initialSettings);
+  let keyError = $state('');
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
+  function persistSettings() {
+    saveSettings($state.snapshot(settings), (e) => {
+      keyError = `Could not save the API key in the keychain: ${(e as Error)?.message ?? e}`;
+    });
+  }
+  $effect(() => {
+    // Track settings fields; debounce persistence so typing a key does not spam OS keychain writes.
+    const snap = $state.snapshot(settings);
+    void snap;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      persistSettings();
+    }, 300);
+    return () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+    };
+  });
   const ready = $derived(isReady(settings));
   // Open the settings the first time; after that it only moves when the person moves it
   // (it must not snap shut while they are still typing a key).
-  let settingsOpen = $state(loadSettings().level !== 'off' && !isReady(loadSettings()));
+  let settingsOpen = $state(initialSettings.level !== 'off' && !isReady(initialSettings));
 
   const LEVELS: { id: AiLevel; name: string; what: string }[] = [
     { id: 'off', name: 'Off', what: 'No AI anywhere in Cartwright. Nothing is sent.' },
@@ -45,9 +68,15 @@
     place = keyPlace();
   }
   async function forget() {
-    await forgetKeys();
-    settings.anthropicKey = '';
-    settings.openaiKey = '';
+    keyError = '';
+    try {
+      await forgetKeys();
+      settings.anthropicKey = '';
+      settings.openaiKey = '';
+      place = keyPlace();
+    } catch (e) {
+      keyError = `Could not clear the keychain: ${(e as Error)?.message ?? e}`;
+    }
   }
 
   let idea = $state('');
@@ -338,7 +367,7 @@
   {#if settings.provider === 'anthropic'}
     <label class="field">
       <span>API key</span>
-      <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => (testNote = null)} />
+      <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => { testNote = null; keyError = ''; }} onblur={persistSettings} />
     </label>
     <label class="field">
       <span>Model</span>
@@ -348,7 +377,7 @@
   {:else}
     <label class="field">
       <span>API key</span>
-      <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => (testNote = null)} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
+      <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => { testNote = null; keyError = ''; }} onblur={persistSettings} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
     </label>
     <label class="field">
       <span>Model</span>
@@ -402,6 +431,7 @@
         {/if}
       </p>
     {/if}
+    {#if keyError}<p class="bad" role="alert">{keyError}</p>{/if}
     <button type="button" class="quiet small" onclick={forget}>Forget my keys</button>
   </div>
 

@@ -4,7 +4,7 @@
 import { DESIGN_SCHEMA } from '../design';
 import { AiError, type AskOptions } from './types';
 import { systemPrompt, userMessage, type DesignRequest } from './prompt';
-import type { ServicePreset } from './models';
+import { isLocalUrl, parseBaseUrl, type ServicePreset } from './models';
 
 /** Well-known addresses for the OpenAI chat format. Checked in December 2026; they do change. */
 export const OPENAI_PRESETS: ServicePreset[] = [
@@ -16,9 +16,6 @@ export const OPENAI_PRESETS: ServicePreset[] = [
   { label: 'Moonshot (Kimi)', baseUrl: 'https://api.moonshot.ai/v1', needsKey: true },
 ];
 
-const trimUrl = (baseUrl: string) => baseUrl.trim().replace(/\/+$/, '');
-const isLocal = (baseUrl: string) => /\/\/(localhost|127\.0\.0\.1|\[::1\])[:/]/.test(baseUrl);
-
 function headers(apiKey: string): Record<string, string> {
   const h: Record<string, string> = { 'content-type': 'application/json' };
   if (apiKey.trim()) h.authorization = `Bearer ${apiKey.trim()}`;
@@ -26,25 +23,33 @@ function headers(apiKey: string): Record<string, string> {
 }
 
 function unreachable(baseUrl: string): AiError {
+  const shown = baseUrl.trim().replace(/\/+$/, '');
   return new AiError(
-    isLocal(baseUrl)
-      ? `Could not reach ${trimUrl(baseUrl)}. Check the program is running. If Cartwright is open from a website rather than this computer, the program must also be told to accept requests from it (for Ollama, the OLLAMA_ORIGINS setting).`
-      : `Could not reach ${trimUrl(baseUrl)}. Check the address and your internet connection.`,
+    isLocalUrl(baseUrl)
+      ? `Could not reach ${shown}. Check the program is running. If Cartwright is open from a website rather than this computer, the program must also be told to accept requests from it (for Ollama, the OLLAMA_ORIGINS setting).`
+      : `Could not reach ${shown}. Check the address and your internet connection.`,
   );
 }
 
 /** The model names a server offers, for the settings drop-down. */
 export async function listModels(baseUrl: string, apiKey: string, options: AskOptions = {}): Promise<string[]> {
+  const cleanUrl = parseBaseUrl(baseUrl);
   const doFetch = options.fetch ?? fetch;
   let response: Response;
   try {
-    response = await doFetch(`${trimUrl(baseUrl)}/models`, { headers: headers(apiKey), signal: options.signal });
-  } catch {
-    throw unreachable(baseUrl);
+    response = await doFetch(`${cleanUrl}/models`, { headers: headers(apiKey), signal: options.signal });
+  } catch (error) {
+    if ((error as Error)?.name === 'AbortError') throw new AiError('Cancelled.');
+    throw unreachable(cleanUrl);
   }
   if (response.status === 401 || response.status === 403) throw new AiError('The server did not accept the API key.');
   if (!response.ok) throw new AiError(`The server answered with an error (${response.status}).`);
-  const body = (await response.json()) as { data?: { id?: unknown }[] };
+  let body: { data?: { id?: unknown }[] };
+  try {
+    body = (await response.json()) as { data?: { id?: unknown }[] };
+  } catch {
+    throw new AiError('The server did not send back a model list. Check the address in the settings.');
+  }
   return (body.data ?? []).map((m) => m.id).filter((id): id is string => typeof id === 'string').sort();
 }
 
@@ -66,12 +71,12 @@ async function chat(
   formats: unknown[],
   options: AskOptions,
 ): Promise<{ content: string; cutOff: boolean }> {
-  if (!baseUrl.trim()) throw new AiError('Add the server address in the AI helper settings first.');
+  const cleanUrl = parseBaseUrl(baseUrl);
   if (!model.trim()) throw new AiError('Choose a model in the AI helper settings first.');
   const doFetch = options.fetch ?? fetch;
 
   const send = (responseFormat: unknown) =>
-    doFetch(`${trimUrl(baseUrl)}/chat/completions`, {
+    doFetch(`${cleanUrl}/chat/completions`, {
       method: 'POST',
       headers: headers(apiKey),
       signal: options.signal,

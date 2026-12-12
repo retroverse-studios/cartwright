@@ -69,7 +69,7 @@ describe('AI keys in a browser', () => {
     expect(JSON.stringify([...session.data])).toContain('sk-open');
   });
 
-  it('can all be forgotten', async () => {
+  it('can all be forgotten and resets remember', async () => {
     const { ai, secrets } = await fresh();
     await ai.startAi();
     ai.saveSettings({ ...ai.loadSettings(), anthropicKey: 'a-key', openaiKey: 'b-key' });
@@ -77,6 +77,8 @@ describe('AI keys in a browser', () => {
     await secrets.forgetKeys();
     expect(everything()).not.toMatch(/a-key|b-key/);
     expect(ai.loadSettings()).toMatchObject({ anthropicKey: '', openaiKey: '' });
+    expect(secrets.remembering()).toBe(false);
+    expect(secrets.keyPlace()).toBe('tab');
   });
 
   it('saved by an older version inside the settings are moved out, still remembered', async () => {
@@ -86,5 +88,13 @@ describe('AI keys in a browser', () => {
     expect(ai.loadSettings()).toMatchObject({ anthropicKey: 'old-key', anthropicModel: 'm' });
     expect(local.getItem('cartwright.ai')).not.toContain('old-key');
     expect(secrets.keyPlace()).toBe('browser');
+  });
+
+  it('falls back to suggest when saved level is invalid, and keeps session keys during legacy migration', async () => {
+    local.setItem('cartwright.ai', JSON.stringify({ level: 'god-mode', anthropicKey: 'old-a' }));
+    session.setItem('cartwright.ai.key.openai', 'tab-openai');
+    const { ai } = await fresh();
+    await ai.startAi();
+    expect(ai.loadSettings()).toMatchObject({ level: 'suggest', anthropicKey: 'old-a', openaiKey: 'tab-openai' });
   });
 });

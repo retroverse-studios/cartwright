@@ -8,7 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { DESIGN_SCHEMA } from '../design';
 import { AiError, type AskOptions } from './types';
 import { systemPrompt, userMessage, type DesignRequest } from './prompt';
-import { ANTHROPIC_URL, isAnthropicItself } from './models';
+import { ANTHROPIC_URL, isAnthropicItself, parseBaseUrl } from './models';
 
 /** Where to send a request, with which key, to which model. */
 export interface Connection {
@@ -18,12 +18,13 @@ export interface Connection {
 }
 
 function client(c: Connection, options: AskOptions): Anthropic {
-  const official = isAnthropicItself(c.baseUrl);
+  const baseURL = parseBaseUrl(c.baseUrl, ANTHROPIC_URL);
+  const official = isAnthropicItself(baseURL);
   return new Anthropic({
     apiKey: c.apiKey.trim(),
     // Other services often want the key as a bearer token instead, so they get both.
     ...(official ? {} : { defaultHeaders: { 'x-api-key': c.apiKey.trim(), authorization: `Bearer ${c.apiKey.trim()}` } }),
-    baseURL: (c.baseUrl.trim() || ANTHROPIC_URL).replace(/\/+$/, ''),
+    baseURL,
     dangerouslyAllowBrowser: true,
     fetch: options.fetch,
   });
