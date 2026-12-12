@@ -1,6 +1,6 @@
 [package]
 name = "cartwright"
-version = "0.1.0"
+version = "0.2.0"
 description = "Make Atari 2600 games: draw and set rules, or write batari Basic and assembly."
 authors = ["Michael Borck"]
 license = "GPL-3.0-only"
