@@ -24,26 +24,35 @@
     };
   });
 
-  export async function play(rom: Uint8Array) {
+  export async function play(rom: Uint8Array, { focus = true }: { focus?: boolean } = {}) {
     if (!emulator) throw new Error('The emulator is not ready yet.');
     await emulator.play(rom);
     emulator.setDifficulty(0, left);
     emulator.setDifficulty(1, right);
     running = true;
     emulator.resize();
-    screen.focus();
+    if (focus) screen.focus();
   }
 
   /** Switches the console off: the picture freezes and the sound stops. */
   export async function stop() {
+    held = null;
     await emulator?.stop();
     running = false;
   }
 
   /** Reset and Select spring back, so they are held only while the button is down. */
-  function hold(which: 'reset' | 'select', down: boolean) {
-    emulator?.press(which, down);
-    if (!down) screen.focus();
+  let held: 'reset' | 'select' | null = null;
+  function pressSwitch(which: 'reset' | 'select') {
+    if (held === which) return;
+    held = which;
+    emulator?.press(which, true);
+  }
+  function releaseSwitch(which: 'reset' | 'select', focusScreen = true) {
+    if (held !== which) return;
+    held = null;
+    emulator?.press(which, false);
+    if (focusScreen) screen.focus();
   }
 
   function setSwitch(player: 0 | 1, setting: 'A' | 'B') {
@@ -85,11 +94,23 @@
       type="button"
       class="small"
       disabled={!running}
-      onpointerdown={() => hold(which, true)}
-      onpointerup={() => hold(which, false)}
-      onpointerleave={() => hold(which, false)}
-      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && hold(which, true)}
-      onkeyup={() => hold(which, false)}
+      onpointerdown={() => pressSwitch(which)}
+      onpointerup={() => releaseSwitch(which, true)}
+      onpointercancel={() => releaseSwitch(which, false)}
+      onpointerleave={() => releaseSwitch(which, false)}
+      onblur={() => releaseSwitch(which, false)}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) pressSwitch(which);
+        }
+      }}
+      onkeyup={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          releaseSwitch(which, true);
+        }
+      }}
       title={which === 'reset' ? 'The console\'s Reset switch: most games start again' : 'The console\'s Select switch: many games use it to choose a game or a setting'}
     >
       {which === 'reset' ? 'Reset' : 'Select'}

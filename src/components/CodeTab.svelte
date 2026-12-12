@@ -22,7 +22,7 @@
     /** Whether to restart the game after each change. */
     autoUpdate: boolean;
     /** Plays a cartridge in the game screen. */
-    onplay: (rom: Uint8Array, name: string, result: CompileResult & { ok: true }) => Promise<void>;
+    onplay: (rom: Uint8Array, name: string, result: CompileResult & { ok: true }, focus?: boolean) => Promise<void>;
     /** Opens the Help tab at a section. */
     onhelp: (section: string) => void;
   }
@@ -42,7 +42,7 @@
   let newOpen = $state(false);
   let note = $state('');
 
-  async function buildNow(play: boolean) {
+  async function buildNow(play: boolean, focus = false) {
     const mine = ++request;
     const { name, source } = current;
     building = true;
@@ -53,14 +53,14 @@
     result = built;
     if (built.ok && play) {
       hasRun = true;
-      await onplay(built.rom, name, built);
+      await onplay(built.rom, name, built, focus);
     }
   }
 
   /** Builds the open program and plays it. The Play button at the top calls this. */
   export function run() {
     clearTimeout(timer);
-    return buildNow(true);
+    return buildNow(true, true);
   }
 
   // Build a moment after each change, so mistakes show up while typing.
@@ -70,7 +70,7 @@
     void current.source;
     void language;
     clearTimeout(timer);
-    timer = setTimeout(() => void buildNow(untrack(() => autoUpdate && hasRun)), 700);
+    timer = setTimeout(() => void buildNow(untrack(() => autoUpdate && hasRun), false), 700);
     return () => clearTimeout(timer);
   });
 

@@ -13,16 +13,25 @@ const pending = new Map<number, (r: CompileResult) => void>();
 const timing = new Map<number, (t: FrameTiming | null) => void>();
 
 function failAll(message: string) {
-  for (const resolve of pending.values()) resolve({ ok: false, message, errors: [], problems: [] });
+  const pendingResolvers = [...pending.values()];
   pending.clear();
-  for (const resolve of timing.values()) resolve(null);
+  for (const resolve of pendingResolvers) resolve({ ok: false, message, errors: [], problems: [] });
+  const timingResolvers = [...timing.values()];
   timing.clear();
+  for (const resolve of timingResolvers) resolve(null);
+}
+
+function restart(expected?: Worker) {
+  if (expected && worker !== expected) return;
+  worker?.terminate();
+  worker = null;
 }
 
 function getWorker(): Worker {
   if (worker) return worker;
   const w = new CompilerWorker();
   w.onmessage = (e: MessageEvent<{ id: number; result?: CompileResult; timing?: FrameTiming }>) => {
+    if (worker !== w) return;
     if (e.data.result) {
       const resolve = pending.get(e.data.id);
       pending.delete(e.data.id);
@@ -35,16 +44,17 @@ function getWorker(): Worker {
   };
   w.onerror = (e) => {
     e.preventDefault();
-    restart();
+    if (worker !== w) return;
+    restart(w);
     failAll('The compiler stopped unexpectedly. Try again, and report it if it keeps happening.');
+  };
+  w.onmessageerror = () => {
+    if (worker !== w) return;
+    restart(w);
+    failAll('The compiler sent back an unreadable response and was restarted.');
   };
   worker = w;
   return w;
-}
-
-function restart() {
-  worker?.terminate();
-  worker = null;
 }
 
 /**
@@ -56,17 +66,17 @@ function restart() {
 export function compileInWorker(source: string, language: Language = 'bas', options: BuildOptions = {}): Promise<CompileResult> {
   const id = nextId++;
   return new Promise((resolve) => {
+    const w = getWorker();
     const timer = setTimeout(() => {
       if (!pending.has(id)) return;
-      pending.delete(id);
-      restart();
-      resolve({ ok: false, message: 'The compiler took too long and was restarted.', errors: [], problems: [] });
+      restart(w);
+      failAll('The compiler took too long and was restarted.');
     }, TIMEOUT_MS);
     pending.set(id, (result) => {
       clearTimeout(timer);
       resolve(result);
     });
-    getWorker().postMessage({ id, source, language, options });
+    w.postMessage({ id, source, language, options });
   });
 }
 
@@ -79,15 +89,16 @@ export function compileInWorker(source: string, language: Language = 'bas', opti
 export function playInWorker(rom: Uint8Array): Promise<FrameTiming | null> {
   const id = nextId++;
   return new Promise((resolve) => {
+    const w = getWorker();
     const timer = setTimeout(() => {
-      if (!timing.delete(id)) return;
-      restart();
-      resolve(null);
+      if (!timing.has(id)) return;
+      restart(w);
+      failAll('The compiler took too long and was restarted.');
     }, TIMEOUT_MS);
     timing.set(id, (result) => {
       clearTimeout(timer);
       resolve(result);
     });
-    getWorker().postMessage({ id, play: rom });
+    w.postMessage({ id, play: rom });
   });
 }

@@ -116,7 +116,7 @@ function describe(audc: number, audf: number): Row {
  * notes close enough to be in tune, and one way of playing each.
  */
 export function rowsFor(voice: VoiceId, everything = false): Row[] {
-  if (voice === 'drums') return DRUMS;
+  if (voice === 'drums') return [...DRUMS];
   const rows: Row[] = [];
   for (const tone of VOICES.find((v) => v.id === voice)!.tones) {
     for (let audf = 0; audf < 32; audf++) {
@@ -288,7 +288,8 @@ export function songToAssembly(song: Song, title = 'A tune'): string {
     say(`\tsta colour${n}`);
   };
 
-  say(`; ${title}`);
+  const safeTitle = title.replace(/[\r\n]+/g, ' ').trim();
+  say(`; ${safeTitle || 'A tune'}`);
   say('; A tune and the program that plays it, written by Cartwright\'s Music tab.');
   say(';');
   say('; The sound chip has two channels. Each has three settings:');
@@ -468,11 +469,10 @@ export function songToBasicParts(song: Song, effectBusy?: string): BasicMusic {
   if (useB) lines.push(` songloud2 = 0 : if songtone2[songstep] > 0 then songloud2 = ${b.volume}`);
   lines.push('songplay');
   if (useA) {
-    if (a.fade) lines.push(' if songloud1 > 0 then songloud1 = songloud1 - 1');
     lines.push(' AUDC1 = songtone1[songstep] : AUDF1 = songpitch1[songstep] : AUDV1 = songloud1');
+    if (a.fade) lines.push(' if songloud1 > 0 then songloud1 = songloud1 - 1');
   }
   if (useB) {
-    if (b.fade) lines.push(' if songloud2 > 0 then songloud2 = songloud2 - 1');
     const set = 'AUDC0 = songtone2[songstep] : AUDF0 = songpitch2[songstep] : AUDV0 = songloud2';
     if (effectBusy) {
       lines.push(' rem Sound effects come first on this channel.');
@@ -480,6 +480,7 @@ export function songToBasicParts(song: Song, effectBusy?: string): BasicMusic {
     } else {
       lines.push(` ${set}`);
     }
+    if (b.fade) lines.push(' if songloud2 > 0 then songloud2 = songloud2 - 1');
   }
 
   const tables: string[] = [];

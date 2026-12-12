@@ -174,4 +174,24 @@ describe('a cartridge with a title screen', () => {
     const back = game.runFrames(10);
     expect(findColor(back, pixelValue(TITLE_BACKGROUND))).not.toBeNull();
   });
+
+  it('does not trigger a fire rule on frame 1 from the fire press that started the game', async () => {
+    const p = titled((q) => {
+      q.name = 'No phantom fire';
+      q.lives = 0;
+      q.rules = [{ id: 'zap', when: { type: 'fire', seconds: 1, score: 100, edge: 'top' as const }, then: [{ ...newAction('sound'), sound: 'zap' }] }];
+    });
+    const game = await play(p);
+    game.runFrames(20);
+    const before = game.sound.length;
+    game.hold('fire');
+    game.runFrames(10);
+    game.hold('fire', false);
+    game.runFrames(10);
+    expect(game.sound.slice(before).some((w) => w.register === 'AUDV0' && w.value > 0)).toBe(false);
+    // A fresh press after release does trigger the fire rule.
+    const beforeReal = game.sound.length;
+    tap(game, 'fire');
+    expect(game.sound.slice(beforeReal).some((w) => w.register === 'AUDV0' && w.value > 0)).toBe(true);
+  });
 });

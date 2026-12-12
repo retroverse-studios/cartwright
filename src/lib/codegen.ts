@@ -46,7 +46,7 @@ export type Direction = 'left' | 'right' | 'up' | 'down';
 
 /**
  * Where a sprite's top-left corner sits when placed on playfield block (col, row).
- * `unit` is how many units tall a row is: 8 on the standard background, 4 on the fine one.
+ * `unit` is how many units tall a row is: 8 on the standard background, 3 on the fine one.
  */
 export function positionForCell(col: number, row: number, height: number, unit = 8) {
   return { x: 17 + col * 4, y: row * unit + height };
@@ -57,7 +57,7 @@ export function cellForPosition(x: number, y: number, height: number, unit = 8) 
   return { col: (x - 17) / 4, row: (y - height) / unit };
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(Number.isFinite(v) ? v : lo)));
 
 /** Rows with at least one pixel set, keeping the sprite's top-left anchored. */
 function trimmedSpriteRows(rows: boolean[][]): boolean[][] {
@@ -196,7 +196,8 @@ export function generate(project: Project): GeneratedCode {
   const walls = project.solidWalls;
 
   // ---- Work out which rules can run, and what they need ----
-  const rules: Rule[] = [];
+  // Pass 1: filter each rule's static prerequisites and invalid actions.
+  let rules: Rule[] = [];
   for (const rule of project.rules) {
     if (rule.when.type === 'touch' && !hasEnemy) {
       warnings.push('A rule waits for the player to touch the second sprite, but it is switched off.');
@@ -206,22 +207,12 @@ export function generate(project: Project): GeneratedCode {
       warnings.push('A rule waits for a shot to hit the second sprite, but it is switched off.');
       continue;
     }
-    if (rule.when.type === 'shot' && !project.rules.some((r) => r.then.some((a) => a.type === 'shoot'))) {
-      warnings.push('A rule waits for a shot to hit, but no rule fires a shot. Add "fire a shot" to a fire-button rule.');
-      continue;
-    }
-    if (rule.when.type === 'hit') {
+    if (rule.when.type === 'hit' && (!hasEnemy || !gaps)) {
       const why = !hasEnemy
         ? 'the second sprite is switched off'
-        : !gaps
-          ? 'the background rows are joined, which uses up the second shot. Tick "Gaps between rows" on the Screen tab'
-          : !project.rules.some((r) => r.then.some((a) => a.type === 'enemy-shoot'))
-            ? `no rule makes ${enemyName} fire a shot`
-            : '';
-      if (why) {
-        warnings.push(`A rule waits for a shot to hit the player, but ${why}.`);
-        continue;
-      }
+        : 'the background rows are joined, which uses up the second shot. Tick "Gaps between rows" on the Screen tab';
+      warnings.push(`A rule waits for a shot to hit the player, but ${why}.`);
+      continue;
     }
     if (rule.when.type === 'no-lives' && startLives === 0) {
       warnings.push('A rule waits for the lives to run out, but lives are set to 0.');
@@ -229,10 +220,6 @@ export function generate(project: Project): GeneratedCode {
     }
     if (rule.when.type === 'wall' && !walls) {
       warnings.push('A rule waits for the player to bump into a wall, but walls are not solid. Tick "Walls are solid" on the Screen tab.');
-      continue;
-    }
-    if (rule.when.type === 'score' && !project.rules.some((r) => r.then.some((a) => a.type === 'score'))) {
-      warnings.push(`A rule waits for the score to reach ${rule.when.score}, but no rule adds to the score.`);
       continue;
     }
     const actions = rule.then.filter((action) => {
@@ -271,6 +258,29 @@ export function generate(project: Project): GeneratedCode {
     if (actions.length > 0) rules.push({ ...rule, then: actions });
   }
 
+  // Pass 2: fixpoint filter for triggers that depend on actions in other active rules.
+  for (;;) {
+    const hasAction = (type: Action['type']) => rules.some((r) => r.then.some((a) => a.type === type));
+    const kept: Rule[] = [];
+    for (const rule of rules) {
+      if (rule.when.type === 'shot' && !hasAction('shoot')) {
+        warnings.push('A rule waits for a shot to hit, but no rule fires a shot. Add "fire a shot" to a fire-button rule.');
+        continue;
+      }
+      if (rule.when.type === 'hit' && !hasAction('enemy-shoot')) {
+        warnings.push(`A rule waits for a shot to hit the player, but no rule makes ${enemyName} fire a shot.`);
+        continue;
+      }
+      if (rule.when.type === 'score' && !hasAction('score')) {
+        warnings.push(`A rule waits for the score to reach ${rule.when.score}, but no rule adds to the score.`);
+        continue;
+      }
+      kept.push(rule);
+    }
+    if (kept.length === rules.length) break;
+    rules = kept;
+  }
+
   const allActions = rules.flatMap((r) => r.then);
   const uses = (type: Action['type']) => allActions.some((a) => a.type === type);
   const touchRules = rules.filter((r) => r.when.type === 'touch');
@@ -283,7 +293,7 @@ export function generate(project: Project): GeneratedCode {
   /** The edges some rule waits for, each checked once a frame. */
   const edges = EDGES.filter((e) => edgeRules.some((r) => r.when.edge === e));
   const usesFlash = uses('flash');
-  const goalOn = usesGoal(project);
+  const goalOn = usesGoal({ rules });
   const placeRules = rules.filter((r) => r.when.type === 'place');
   const usesGoalRandom = uses('goal-random');
   /** Speed steps only make sense when the second sprite moves by itself. */
@@ -599,7 +609,7 @@ export function generate(project: Project): GeneratedCode {
    * Superchip holds 124 bytes of it, too many to copy in one frame, so it goes
    * in quarters with a frame drawn after each.
    */
-  const emitCopy = (name: string, table: string, bytes: number[]) => {
+  const emitCopy = (name: string, table: string, bytes: number[], colors?: { bg: string; pf: string; p0: string; p1?: string }) => {
     say(` rem Put up a whole picture, a quarter each frame.`);
     say(name);
     for (let start = 0; start < bytes.length; start += 32) {
@@ -608,7 +618,12 @@ export function generate(project: Project): GeneratedCode {
       say(` temp2 = ${table}[temp1]`);
       say(' pfw[temp1] = temp2');
       say(' next');
-      if (end < bytes.length - 1) say(' drawscreen');
+      if (end < bytes.length - 1) {
+        if (colors) {
+          say(` COLUBK = ${colors.bg} : COLUPF = ${colors.pf} : COLUP0 = ${colors.p0}${colors.p1 ? ` : COLUP1 = ${colors.p1}` : ''}`);
+        }
+        say(' drawscreen');
+      }
     }
     say(' return');
     say(` data ${table}`);
@@ -642,13 +657,13 @@ export function generate(project: Project): GeneratedCode {
     }
     if (menu.length > 1) say(' menuline = 0');
     say(' menuheld = 1');
-    if (fine) {
-      say(` COLUBK = ${bg} : COLUPF = ${fg}`);
-      say(' gosub drawtitle');
-    }
-    say(' gosub showmenu');
     say(` player0x = 5 : player0y = ${arrowsY(menu.length > 1 ? UP_DOWN_ARROWS.length : 1)}`);
     say(` player1x = 146 : player1y = ${arrowsY(LEFT_RIGHT_ARROWS.length)}`);
+    say(' gosub showmenu');
+    if (fine) {
+      say(` COLUBK = ${bg} : COLUPF = ${fg} : COLUP0 = ${fg} : COLUP1 = ${fg}`);
+      say(' gosub drawtitle');
+    }
     say('titleloop');
     say(` COLUBK = ${bg} : COLUPF = ${fg} : COLUP0 = ${fg} : COLUP1 = ${fg}`);
     say(' rem The score from the last game stays on show.');
@@ -710,8 +725,10 @@ export function generate(project: Project): GeneratedCode {
     say();
     say(' rem ---- Leave the title screen and put up the game background ----');
     say('startgame');
-    if (fine) say(' gosub drawgame');
-    else emitPlayfield(project.playfield);
+    if (!manyScreens) {
+      if (fine) say(' gosub drawgame');
+      else emitPlayfield(project.playfield);
+    }
     say();
 
     // The menu pictures, one for each line and setting, in a subroutine so the
@@ -726,6 +743,7 @@ export function generate(project: Project): GeneratedCode {
         });
       }
       const blankRow = Array<boolean>(PLAYFIELD_WIDTH).fill(false);
+      const titlePic = Array.from({ length: Math.max(0, textTop - 1) }, (_, r) => title.picture[r] ?? blankRow);
       /** All the menu's words, 20 bytes each, for the fine background. */
       const wordBytes: number[] = [];
       menu.forEach((line, i) => {
@@ -743,7 +761,7 @@ export function generate(project: Project): GeneratedCode {
             say(` temp4 = ${wordBytes.length} : goto menuwords`);
             wordBytes.push(...backgroundBytes(words));
           } else {
-            emitPlayfield([...title.picture.slice(0, textTop - 1), blankRow, ...words]);
+            emitPlayfield([...titlePic, blankRow, ...words]);
             say(' return');
           }
         });
@@ -763,8 +781,15 @@ export function generate(project: Project): GeneratedCode {
         for (let i = 0; i < wordBytes.length; i += 20) say(' ' + wordBytes.slice(i, i + 20).join(', '));
         say('end');
         say();
-        emitCopy('drawtitle', 'titlepicture', backgroundBytes([...title.picture.slice(0, textTop - 1), blankRow]));
-        emitCopy('drawgame', 'gamepicture', backgroundBytes(project.playfield.slice(0, grid.rows)));
+        emitCopy('drawtitle', 'titlepicture', backgroundBytes([...titlePic, blankRow]), { bg, pf: fg, p0: fg, p1: fg });
+        if (!manyScreens) {
+          emitCopy('drawgame', 'gamepicture', backgroundBytes(project.playfield.slice(0, grid.rows)), {
+            bg: basicHex(project.backgroundColor),
+            pf: basicHex(project.playfieldColor),
+            p0: basicHex(player.sprite.color),
+            p1: hasEnemy ? basicHex(enemy.sprite.color) : undefined,
+          });
+        }
       }
       if (music) {
         say(' rem ---- The tune, from the game or the title screen ----');
@@ -843,7 +868,7 @@ export function generate(project: Project): GeneratedCode {
   const picture = (lines: string[]) => lines.map((line) => [...line].map((ch) => ch === 'X'));
 
   if (title) emitTitle();
-  else {
+  else if (!manyScreens) {
     say(' rem ---- Background picture (the playfield) ----');
     emitPlayfield(project.playfield);
     say();
@@ -855,12 +880,16 @@ export function generate(project: Project): GeneratedCode {
   say(' score = 0');
   say(' AUDV0 = 0');
   if (showLives) say(` livesleft = ${startLives} : pfscore2 = 0`);
+  const holdFireOnStart = fireRules.length > 0 && (title !== null || usesGameOver);
   const resets = names.filter(
-    (n) => !['wantx', 'wanty', 'sprheight', 'blocked', 'colfirst', 'collast', 'rowfirst', 'rowlast', 'scancol', 'scanrow', 'livesleft', ...settings].includes(n),
+    (n) =>
+      !['wantx', 'wanty', 'sprheight', 'blocked', 'colfirst', 'collast', 'rowfirst', 'rowlast', 'scancol', 'scanrow', 'livesleft', ...settings].includes(n) &&
+      !(holdFireOnStart && n === 'firedown'),
   );
   for (let i = 0; i < resets.length; i += 4) {
     say(' ' + resets.slice(i, i + 4).map((n) => `${n} = 0`).join(' : '));
   }
+  if (holdFireOnStart) say(' firedown = 1');
   if (goalOn) {
     const b = ballAt(project.goal);
     say(` ballx = ${b.x} : bally = ${b.y}`);
@@ -991,16 +1020,7 @@ export function generate(project: Project): GeneratedCode {
     say();
   }
 
-  if (shoots) {
-    say(' rem ---- The shot flies, and is gone at an edge or a solid wall ----');
-    emitShotFlight('shot', 'shotdir', pm);
-  }
-  if (enemyShoots) {
-    say(` rem ---- ${enemyName}'s shot flies, and is gone at an edge or a solid wall ----`);
-    emitShotFlight('eshot', 'eshotdir', 'missile1');
-  }
-
-  // ---- Rules ----
+  // ---- Rules (check shot hits before moving shots / testing wall hits) ----
   if (shotRules.length) {
     say(' rem A shot that hits is used up.');
     say(' if shotdir = 0 then goto shothitdone');
@@ -1018,6 +1038,15 @@ export function generate(project: Project): GeneratedCode {
     for (const rule of hitRules) emitRuleBody(rule);
     say('eshothitdone');
     say();
+  }
+
+  if (shoots) {
+    say(' rem ---- The shot flies, and is gone at an edge or a solid wall ----');
+    emitShotFlight('shot', 'shotdir', pm);
+  }
+  if (enemyShoots) {
+    say(` rem ---- ${enemyName}'s shot flies, and is gone at an edge or a solid wall ----`);
+    emitShotFlight('eshot', 'eshotdir', 'missile1');
   }
   if (touchRules.length) {
     say(' rem The 2600 itself notices when two sprites overlap.');
@@ -1075,7 +1104,7 @@ export function generate(project: Project): GeneratedCode {
     say(` at${edge} = 1`);
     const here = edgeRules.filter((r) => r.when.edge === edge);
     for (const rule of here) emitRuleBody(rule);
-    if (manyScreens && here.some((r) => r.then.some((a) => a.type === 'next-screen'))) {
+    if (manyScreens && here.some((r) => r.then.some((a) => a.type === 'next-screen')) && !here.some((r) => r.then.some((a) => a.type === 'player-home'))) {
       say(' rem Through the door: come in from the opposite side.');
       say(
         {
@@ -1132,8 +1161,14 @@ export function generate(project: Project): GeneratedCode {
   // ---- Subroutines and tables ----
   for (const emit of titleTables) emit();
   if (manyScreens) {
+    const gameColors = {
+      bg: basicHex(project.backgroundColor),
+      pf: basicHex(project.playfieldColor),
+      p0: basicHex(player.sprite.color),
+      p1: hasEnemy ? basicHex(enemy.sprite.color) : undefined,
+    };
     screens.forEach((rows, i) => {
-      if (fine) emitCopy(`screen${i}`, `screenpicture${i}`, backgroundBytes(rows.slice(0, grid.rows)));
+      if (fine) emitCopy(`screen${i}`, `screenpicture${i}`, backgroundBytes(rows.slice(0, grid.rows)), gameColors);
       else {
         say(` rem Screen ${i + 1}.`);
         say(`screen${i}`);
@@ -1180,7 +1215,7 @@ export function generate(project: Project): GeneratedCode {
       say(' if temp5 then blocked = 1 : return');
     } else {
       say(' for scancol = colfirst to collast');
-      say(' if pfread(scancol, scanrow) then blocked = 1');
+      say(' if pfread(scancol, scanrow) then blocked = 1 : return');
     }
     say(' next');
     say(' next');
@@ -1235,8 +1270,16 @@ export function generate(project: Project): GeneratedCode {
     for (const line of music.tables) say(line);
     say();
   }
+  const spawnPlayfield = manyScreens
+    ? Array.from({ length: grid.rows }, (_, r) => Array.from({ length: PLAYFIELD_WIDTH }, (_, c) => screens.some((s) => s[r]?.[c])))
+    : project.playfield;
+  const safeSpawns = (height: number, fallback: { x: number; y: number }) => {
+    const combined = spawnPoints(spawnPlayfield, height, fallback, grid.unit, yMax);
+    if (!manyScreens || combined.some((p) => p.x !== fallback.x || p.y !== fallback.y)) return combined;
+    return spawnPoints(project.playfield, height, fallback, grid.unit, yMax);
+  };
   if (usesRandom) {
-    const points = spawnPoints(project.playfield, enemyHeight, enemyStart, grid.unit, yMax);
+    const points = safeSpawns(enemyHeight, enemyStart);
     say(` rem Sixteen places ${enemyName} can appear without landing in a wall.`);
     say(' data spawnx');
     say(' ' + points.map((p) => p.x).join(', '));
@@ -1248,7 +1291,7 @@ export function generate(project: Project): GeneratedCode {
   }
 
   if (usesGoalRandom) {
-    const points = spawnPoints(project.playfield, GOAL_HEIGHT, project.goal, grid.unit, yMax).map(ballAt);
+    const points = safeSpawns(GOAL_HEIGHT, project.goal).map(ballAt);
     say(' rem Sixteen places the goal can move to without landing in a wall.');
     say(' data goalx');
     say(' ' + points.map((p) => p.x).join(', '));

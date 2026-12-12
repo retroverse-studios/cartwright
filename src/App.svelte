@@ -152,24 +152,26 @@
     // Only edits to the project should trigger this, not Play itself.
     if (untrack(() => hasPlayed && autoUpdate)) {
       clearTimeout(rebuildTimer);
-      rebuildTimer = setTimeout(() => void play(), 500);
+      rebuildTimer = setTimeout(() => void play(false), 500);
     }
+    return () => clearTimeout(rebuildTimer);
   });
 
   /** The Play button: runs the open program on the Code tab, and the game everywhere else. */
   function pressPlay() {
     if (tab === 'code' && codeTab) return codeTab.run();
     if (tab === 'music' && musicTab) return musicTab.run();
-    return play();
+    return play(true);
   }
 
   /** Plays a tune, or one note, from the Music tab. */
-  async function playTune(rom: Uint8Array, what: string, fileName: string) {
+  async function playTune(rom: Uint8Array, what: string, fileName: string, focus = true) {
     clearTimeout(rebuildTimer);
+    playRequest++;
     lastRom = rom;
     lastRomName = fileName;
     try {
-      await tv.play(rom);
+      await tv.play(rom, { focus });
       status = { kind: 'tune', what };
     } catch (e) {
       status = { kind: 'error', message: `The emulator could not play the tune. ${String((e as Error).message ?? e)}`, details: [] };
@@ -178,6 +180,7 @@
 
   async function stopPlaying() {
     clearTimeout(rebuildTimer);
+    playRequest++;
     await tv.stop();
     hasPlayed = false;
     status = { kind: 'idle' };
@@ -192,19 +195,22 @@
   }
 
   /** Plays a program written on the Code tab. */
-  async function playCode(rom: Uint8Array, name: string, _result: CompileResult) {
+  async function playCode(rom: Uint8Array, name: string, _result: CompileResult, focus = true) {
     clearTimeout(rebuildTimer);
+    playRequest++;
     lastRom = rom;
     lastRomName = name.replace(/\.[^.]+$/, '');
     try {
-      await tv.play(rom);
+      await tv.play(rom, { focus });
       status = { kind: 'code', name };
     } catch (e) {
       status = { kind: 'error', message: `The emulator could not play ${name}. ${String((e as Error).message ?? e)}`, details: [] };
     }
   }
 
-  async function play() {
+  let playRequest = 0;
+  async function play(focus = true) {
+    const mine = ++playRequest;
     let source: string;
     try {
       source = generate($state.snapshot(project)).source;
@@ -215,6 +221,7 @@
     status = { kind: 'building' };
     // Cartwright wrote this program, so it picks the cartridge: 4K, or 8K when 4K is too small.
     const result = await compileInWorker(source, 'bas', { grow: true });
+    if (mine !== playRequest) return;
     if (!result.ok) {
       if (result.tooBig) await tooBigForAnyCartridge(result.tooBig.over);
       else status = { kind: 'error', message: result.message, details: result.errors };
@@ -223,7 +230,8 @@
     lastRom = result.rom;
     lastRomName = project.name;
     try {
-      await tv.play(result.rom);
+      await tv.play(result.rom, { focus });
+      if (mine !== playRequest) return;
       hasPlayed = true;
       // The game's own code lives in bank 1 of an 8K cartridge, so that is the space to watch.
       const room = result.rom.length > 4096 ? 4096 : result.rom.length;
@@ -231,6 +239,7 @@
       status = { kind: 'running', used: room - free, room, cartridge: result.rom.length, outgrew: result.outgrew?.over ?? 0 };
       void checkTime(result.rom);
     } catch (e) {
+      if (mine !== playRequest) return;
       status = { kind: 'error', message: String((e as Error).message ?? e), details: [] };
     }
   }

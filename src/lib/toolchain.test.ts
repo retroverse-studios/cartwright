@@ -188,4 +188,16 @@ describe('the last line of a program', () => {
     // Before this was fixed the final "return" was lost and the frames came up short.
     expect(await measureFrames(cut.rom)).toMatchObject({ steady: true });
   });
+
+  it('handles non-ASCII UTF-8 comments cleanly and maps bank 2 errors back to source lines', () => {
+    const unicode = ' rem café — dash\nmain\n drawscreen\n goto main\n';
+    expect(build(unicode, 'bas').ok).toBe(true);
+
+    const bank2 = ' set romsize 8k\nmain\n gosub tick bank2\n drawscreen\n goto main\n bank 2\ntick\n goto missinglabel\n return\n';
+    const res = build(bank2, 'bas');
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.problems.some((p) => p.line === 8 && p.message.includes('missinglabel'))).toBe(true);
+    }
+  });
 });

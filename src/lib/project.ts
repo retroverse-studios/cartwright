@@ -72,12 +72,17 @@ export function regrid(rows: boolean[][], from: Detail, to: Detail, height: numb
 /** The project at another detail, with its background and title picture redrawn to suit. */
 export function changeDetail(project: Project, to: Detail): Project {
   const from = project.detail ?? 'standard';
+  const g = geometry(to);
+  const yMax = g.rows * g.unit;
   return {
     ...project,
     detail: to,
-    playfield: regrid(project.playfield, from, to, geometry(to).rows),
-    moreScreens: (project.moreScreens ?? []).map((rows) => regrid(rows, from, to, geometry(to).rows)),
+    playfield: regrid(project.playfield, from, to, g.rows),
+    moreScreens: (project.moreScreens ?? []).map((rows) => regrid(rows, from, to, g.rows)),
     title: { ...project.title, picture: regrid(project.title.picture, from, to, titlePictureHeight(to)) },
+    player: { ...project.player, startY: Math.min(yMax, project.player.startY) },
+    enemy: { ...project.enemy, startY: Math.min(yMax, project.enemy.startY) },
+    goal: { ...project.goal, y: Math.min(yMax, Math.max(GOAL_HEIGHT, project.goal.y)) },
   };
 }
 

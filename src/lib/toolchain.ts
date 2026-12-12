@@ -145,9 +145,12 @@ function run(tool: Tool, args: string[]): number {
   }
 }
 
+const utf8 = new TextEncoder();
+
 function typeIn(fs: FileSystem, text: string) {
+  const bytes = utf8.encode(text);
   let i = 0;
-  fs.init(() => (i < text.length ? text.charCodeAt(i++) : null));
+  fs.init(() => (i < bytes.length ? bytes[i++] : null));
 }
 
 function failure(message: string, problems: Problem[]): BuildFailure {
@@ -287,7 +290,8 @@ function buildAssembly(source: string): BuildResult {
     const found = lines.findIndex((line) => pattern.test(withoutComment(line)));
     problems.push({ line: found + 1, message: `Nothing is called "${name}". Check the spelling, and that it is defined somewhere.` });
   }
-  const tooBig: TooBig = { over: out.overrun, bank: 0, cartridge: 4096, space: [] };
+  const inferredCartridge = out.rom && ROM_SIZES.includes(out.rom.length) ? out.rom.length : 4096;
+  const tooBig: TooBig = { over: out.overrun, bank: 0, cartridge: inferredCartridge, space: [] };
   if (problems.length) {
     const result = failure('The assembler found a problem.', problems);
     // "Too big" arrives as a mistake on one line. Keep the line and say what it means.
@@ -336,13 +340,14 @@ export function oldDialect(source: string): string {
     .map((line) => {
       const text = line.trim();
       if (inAssembly) {
-        if (text === 'end') inAssembly = false;
+        if (/^end(?:\s*(?:;.*)?)$/i.test(text)) inAssembly = false;
         return line;
       }
-      if (text === 'asm') {
+      if (/^asm(?:\s*(?:;.*)?)$/i.test(text)) {
         inAssembly = true;
         return line;
       }
+      if (/^rem\b/i.test(text)) return line;
       if (text.startsWith(';')) {
         const words = text.replace(/^;+/, '').replace(/:/g, ' ').trim();
         return words ? ` rem ${words}` : '';
@@ -403,8 +408,13 @@ function buildBasic(original: string): BuildResult {
   const preNotes: string[] = [];
   const pre = start(bbpreprocess as ToolFactory, (line) => (spaced += line + '\n'), (line) => preNotes.push(String(line)), { noFSInit: true });
   typeIn(pre.FS, source);
-  run(pre, []);
-  if (preNotes.length) return failure('batari Basic could not read the program.', preNotes.map((message) => ({ line: 0, message })));
+  const preStatus = run(pre, []);
+  if (preNotes.length || preStatus !== 0) {
+    return failure(
+      'batari Basic could not read the program.',
+      preNotes.length ? preNotes.map((message) => ({ line: 0, message })) : [{ line: 0, message: 'The preprocessor stopped unexpectedly.' }],
+    );
+  }
 
   // Step 2: batari Basic turns it into assembly language.
   let generated = '';
@@ -451,25 +461,33 @@ function buildBasic(original: string): BuildResult {
   }
   const halves = generated.split('bB.asm file is split here');
   let combined = '';
-  let mineStart = 0;
-  let mineEnd = 0;
+  const mineRanges: { start: number; end: number }[] = [];
   for (const name of order) {
     let text: string;
     if (name === 'bB.asm') text = halves[0];
     else if (name === 'bB2.asm') text = halves[1] ?? '';
     else text = (INCLUDES as Record<string, string>)[name] ?? '';
     combined += `\n\n;;;${name}\n\n`;
-    if (name === 'bB.asm') mineStart = combined.split('\n').length;
+    const isMine = name === 'bB.asm' || name === 'bB2.asm';
+    const startLine = combined.split('\n').length;
     combined += text;
-    if (name === 'bB.asm') mineEnd = combined.split('\n').length;
+    if (isMine && text) mineRanges.push({ start: startLine, end: combined.split('\n').length });
   }
 
   // Step 4: assemble.
   const out = assemble({ 'main.asm': combined, '2600basic.h': INCLUDES['2600basic.h'], '2600basic_variable_redefs.h': redefs });
   const asmLines = combined.split('\n');
-  const mine = asmLines.slice(mineStart - 1, mineEnd);
-  const lineOf = sourceLines(mine, sourceText);
-  const toSource = (asmLine: number) => (asmLine >= mineStart && asmLine <= mineEnd ? (lineOf[asmLine - mineStart] ?? 0) : 0);
+  const mineEntries: { asmLine: number; text: string }[] = [];
+  for (const r of mineRanges) {
+    for (let ln = r.start; ln <= r.end; ln++) mineEntries.push({ asmLine: ln, text: asmLines[ln - 1] ?? '' });
+  }
+  const lineOf = sourceLines(
+    mineEntries.map((e) => e.text),
+    sourceText,
+  );
+  const asmToSource = new Map<number, number>();
+  mineEntries.forEach((e, idx) => asmToSource.set(e.asmLine, lineOf[idx] ?? 0));
+  const toSource = (asmLine: number) => asmToSource.get(asmLine) ?? 0;
 
   // A bank that is over reports a negative number of bytes left.
   const cartridge = cartridgeOf(source).bytes;
@@ -513,7 +531,7 @@ function buildBasic(original: string): BuildResult {
   // The ones that matter are the ones this program's own code uses.
   for (const name of out.missing) {
     const pattern = word(name);
-    const at = mine.findIndex((line) => !line.startsWith('.L') && pattern.test(withoutComment(line)));
+    const at = mineEntries.findIndex((entry) => !entry.text.startsWith('.L') && pattern.test(withoutComment(entry.text)));
     if (at >= 0) {
       const label = name.replace(/^\./, '');
       problems.push({ line: lineOf[at] ?? 0, message: `Nothing is called "${label}". Check the spelling of the label or variable.` });
@@ -542,7 +560,7 @@ function buildBasic(original: string): BuildResult {
     space,
     listing: out.listing,
     symbols: out.symbols,
-    assembly: halves[0],
+    assembly: halves.filter(Boolean).join('\n'),
   };
 }
 
