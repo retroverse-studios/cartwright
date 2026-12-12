@@ -1,24 +1,36 @@
 // Collects the licence of every package that ends up inside the built app
 // into public/third-party-licenses.txt, so the app carries the notices its
 // licences ask for. Runs before `npm run dev` and `npm run build`.
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const modules = join(root, 'node_modules');
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 // Everything reachable from the app's runtime dependencies, plus Svelte,
 // whose runtime is compiled into the app.
+// `dasm` is a test-only dependency of 6502.ts (VcsRunner.js) that Vite tree-shakes out.
+const SKIP = new Set(['dasm']);
 const top = [...Object.keys(read(join(root, 'package.json')).dependencies ?? {}), 'svelte'];
 const seen = new Map();
 
+function resolvePackageDir(name, from) {
+  let cur = resolve(from);
+  for (;;) {
+    const candidate = join(cur, 'node_modules', name);
+    if (existsSync(join(candidate, 'package.json'))) return candidate;
+    const parent = dirname(cur);
+    if (parent === cur) return null;
+    cur = parent;
+  }
+}
+
 function visit(name, from) {
-  // npm may nest a dependency under the package that needs it.
-  let dir = join(from, 'node_modules', name);
-  if (!existsSync(join(dir, 'package.json'))) dir = join(modules, name);
-  if (!existsSync(join(dir, 'package.json')) || seen.has(dir)) return;
+  if (SKIP.has(name)) return;
+  const dir = resolvePackageDir(name, from);
+  if (!dir || seen.has(dir)) return;
   const pkg = read(join(dir, 'package.json'));
   seen.set(dir, pkg);
   for (const dep of Object.keys(pkg.dependencies ?? {})) visit(dep, dir);
@@ -45,6 +57,54 @@ const sections = [...seen.entries()]
       .join('\n');
   });
 
+/** Lists Rust crates statically linked into the Tauri desktop app from Cargo.lock (+ cargo metadata when available). */
+function rustSection() {
+  const lockPath = join(root, 'src-tauri', 'Cargo.lock');
+  if (!existsSync(lockPath)) return '';
+  const lock = readFileSync(lockPath, 'utf8');
+  const crates = new Map();
+  for (const block of lock.split('[[package]]').slice(1)) {
+    const name = /^name\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+    const version = /^version\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+    const source = /^source\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+    if (!name || !version || !source) continue; // skip workspace crate itself
+    crates.set(`${name}@${version}`, { name, version, license: '', repo: '' });
+  }
+  // Enrich with SPDX licences when cargo is installed locally.
+  const meta = spawnSync('cargo', ['metadata', '--manifest-path', join(root, 'src-tauri', 'Cargo.toml'), '--format-version', '1', '--locked', '--offline', '--no-deps'], {
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (meta.status === 0 && meta.stdout) {
+    try {
+      const parsed = JSON.parse(meta.stdout);
+      for (const p of parsed.packages ?? []) {
+        const entry = crates.get(`${p.name}@${p.version}`);
+        if (entry) {
+          entry.license = p.license || '';
+          entry.repo = p.repository || '';
+        }
+      }
+    } catch {
+      // Fall back to Cargo.lock list.
+    }
+  }
+  const lines = [...crates.values()]
+    .sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version))
+    .map((c) => `  - ${c.name} ${c.version}${c.license ? ` (${c.license})` : ''}${c.repo ? ` — ${c.repo}` : ''}`);
+  return [
+    '='.repeat(78),
+    `Desktop app (Tauri) — ${lines.length} Rust crates from src-tauri/Cargo.lock`,
+    '='.repeat(78),
+    '',
+    'The desktop app statically links the Rust crates below (primarily MIT / Apache-2.0).',
+    'Full crate metadata and licences are available on https://crates.io/crates/<name>/<version>.',
+    '',
+    ...lines,
+    '',
+  ].join('\n');
+}
+
 const header = `Cartwright - licences of the software inside
 
 Cartwright itself is free software under the GNU General Public License,
@@ -59,5 +119,5 @@ The packages below are included in the app. Each is listed with its licence.
 `;
 
 mkdirSync(join(root, 'public'), { recursive: true });
-writeFileSync(join(root, 'public', 'third-party-licenses.txt'), header + sections.join('\n'));
-console.log(`Wrote licences for ${sections.length} packages.`);
+writeFileSync(join(root, 'public', 'third-party-licenses.txt'), header + sections.join('\n') + '\n' + rustSection());
+console.log(`Wrote licences for ${sections.length} npm packages and desktop Rust crates.`);

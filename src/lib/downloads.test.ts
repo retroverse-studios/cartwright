@@ -54,9 +54,11 @@ describe("guessing the visitor's computer", () => {
     expect(detectPlatform(mac, 'x86')).toBe('mac-intel');
   });
 
-  it('knows Windows and Linux', () => {
+  it('knows Windows and Linux, and skips x86_64 builds on Linux ARM64', () => {
     expect(detectPlatform({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32' })).toBe('windows');
     expect(detectPlatform({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux x86_64' })).toBe('linux-appimage');
+    expect(detectPlatform({ userAgent: 'Mozilla/5.0 (X11; Linux aarch64)', platform: 'Linux aarch64' })).toBeNull();
+    expect(detectPlatform({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux' }, 'arm')).toBeNull();
   });
 
   it('offers no desktop download to phones and tablets', () => {
@@ -69,8 +71,10 @@ describe("guessing the visitor's computer", () => {
 });
 
 describe('file sizes', () => {
-  it('are short', () => {
+  it('are short and handle boundary and invalid inputs', () => {
     expect(megabytes(3_706_000)).toBe('3.7 MB');
+    expect(megabytes(9_960_000)).toBe('10 MB');
     expect(megabytes(83_479_032)).toBe('83 MB');
+    expect(megabytes(Number.NaN)).toBe('');
   });
 });

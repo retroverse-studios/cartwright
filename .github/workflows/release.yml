@@ -24,11 +24,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/check-version.mjs
+
   release:
+    needs: version-check
     uses: michael-borck/app-hq/.github/workflows/tauri-release.yml@main
     with:
       product-name: Cartwright
-      preflight-command: npm run typecheck && npm test && npm run build
+      preflight-command: npm run typecheck && npm run lint && npm test && npm run build
       release-body: |
         Download the installer for your computer below:
         - **macOS**: `.dmg` (Apple silicon: `aarch64`, Intel: `x64`)

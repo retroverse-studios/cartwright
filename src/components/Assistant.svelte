@@ -2,7 +2,7 @@
   // The AI helper. How much it may do is the level: off, a tutor that only
   // explains, suggestions you accept or not, or building games outright.
   import { onDestroy, onMount } from 'svelte';
-  import { AiError, allows, designGame, isReady, loadSettings, modelName, onAiKeysLoaded, saveSettings, type AiLevel } from '../lib/ai';
+  import { AiError, designGame, isReady, loadSettings, modelName, onAiKeysLoaded, saveSettings, type AiLevel } from '../lib/ai';
   import { askTutor } from '../lib/ai/tutor';
   import { describeChanges } from '../lib/changes';
   import { generate } from '../lib/codegen';

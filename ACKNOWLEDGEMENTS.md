@@ -36,7 +36,7 @@ These run inside Cartwright every time you press Play.
 | [6502.ts](https://github.com/6502ts/6502.ts) | The Atari 2600 emulator behind the Play window and the automated tests | Christian Speckner | MIT |
 | [CodeMirror](https://codemirror.net/) | The code editor on the Code tab | Marijn Haverbeke and contributors | MIT |
 | [gifenc](https://github.com/mattdesl/gifenc) | Makes the moving picture on a landing page | Matt DesLauriers | MIT |
-| [Tauri](https://tauri.app/) | The desktop app's window and its Save and Open windows | The Tauri Programme within the Commons Conservancy | MIT or Apache-2.0 |
+| [Tauri](https://tauri.app/) | The desktop app's window, its Save window, updates and keychain storage | The Tauri Programme within the Commons Conservancy | MIT or Apache-2.0 |
 | [Svelte](https://svelte.dev/), [Vite](https://vite.dev/), [TypeScript](https://www.typescriptlang.org/), [Vitest](https://vitest.dev/) | The app itself and its build and test tools | Their respective teams | MIT, Apache-2.0 |
 | [Anthropic SDK](https://github.com/anthropics/anthropic-sdk-typescript) | Talks to Claude when you use the AI helper with an Anthropic key | Anthropic | Apache-2.0 |
 

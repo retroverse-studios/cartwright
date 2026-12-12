@@ -80,7 +80,7 @@
   function onToolKey(e: KeyboardEvent, currentTool: Tool) {
     const idx = availableTools.indexOf(currentTool);
     if (idx < 0) return;
-    let next = idx;
+    let next: number;
     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % availableTools.length;
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + availableTools.length) % availableTools.length;
     else return;

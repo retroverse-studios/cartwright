@@ -52,7 +52,11 @@ export function detectPlatform(nav, arch) {
   if (/Mac/i.test(platform) && (nav?.maxTouchPoints ?? 0) > 1) return null;
   if (/Mac/i.test(platform) || /Macintosh|Mac OS X/i.test(ua)) return arch === 'x86' ? 'mac-intel' : 'mac-arm';
   if (/Win/i.test(platform) || /Windows/i.test(ua)) return 'windows';
-  if (/Linux/i.test(platform) || /Linux|X11/i.test(ua)) return 'linux-appimage';
+  if (/Linux/i.test(platform) || /Linux|X11/i.test(ua)) {
+    // Only x86_64/amd64 Linux builds are released; do not offer them to ARM64 Linux devices.
+    if (arch === 'arm' || /aarch64|arm64|armv/i.test(`${ua} ${platform}`)) return null;
+    return 'linux-appimage';
+  }
   return null;
 }
 
@@ -61,5 +65,7 @@ export function detectPlatform(nav, arch) {
  * @param {number} bytes
  */
 export function megabytes(bytes) {
-  return `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`;
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return '';
+  const mb = bytes / 1_000_000;
+  return `${Math.round(mb * 10) >= 100 ? Math.round(mb) : mb.toFixed(1)} MB`;
 }

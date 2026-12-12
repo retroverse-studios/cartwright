@@ -1,3 +1,5 @@
+> **Historical specification:** This early design document (Python/YAML to raw 6502 assembly CLI) has been superseded by the TypeScript / Svelte / batari Basic browser and Tauri desktop application in this repository. It is kept for background context.
+
 # Atari 2600 ASM Code Generator: Specification
 
 Nov 27, 2026 · @Michael Borck

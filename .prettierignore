@@ -1,0 +1,8 @@
+dist/
+_site/
+public/
+src/generated/
+src-tauri/
+node_modules/
+**/._*
+package-lock.json

@@ -172,8 +172,7 @@ Steps that stay inside batari Basic and are worth trying first:
 
 - The multisprite kernel (more sprites, with limits on the background).
 - The player-colours option (a different colour on each sprite row).
-- Missile 1 and the ball are unused and could become a shot and a pickup.
-  Missile 0 is taken by the option that removes gaps between background rows.
+- ~~Missile 1 and the ball are unused~~ (Done: missile 1/0 are used for player & second-sprite shooting, and the ball is used for the goal.)
 
 ## The browser build of the compiler
 
@@ -416,14 +415,13 @@ predate the Music and Code tabs and need retaking.
 
 ## More game
 
-- Shooting (fire launches a missile).
-- More rule triggers: score reaches a number, a sprite reaches a place, a
-  sprite touches a wall.
-- More actions: speed up, change colour, switch screen.
-- Several screens (rooms) and a title screen.
+**Done:** shooting (both sprites), score/wall/edge/goal triggers, speed/flash/screen actions, up to four screens, a title screen, and touch controls on coarse-pointer devices.
+
+Not done yet:
+
 - Sprite animation frames.
 - PAL television support.
-- Touch controls, so games can be played on a phone.
+- Change colour action.
 
 ## Learn tab
 
@@ -469,8 +467,7 @@ Ideas not done:
 
 - Have the walkthrough notice when a step is finished, and point at the
   control it is talking about.
-- A second walkthrough that builds a coin-collecting game from an empty
-  project.
+- ~~A second walkthrough that builds a coin-collecting game from an empty project.~~ (Done: 10-step from-scratch walkthrough.)
 - Explain the generated code line by line, beside the code view. The comments
   in it already use the rule-card words.
 - Screenshots or short clips in the help. None yet, so it stays small.
@@ -486,7 +483,7 @@ Checked against its source in November 2026. The two do different jobs.
 | You make a game by | Drawing and choosing rules, or writing code | Writing code |
 | Languages | None needed; batari Basic and assembly if wanted | Assembly, batari Basic, C, Wiz and more |
 | Consoles | Atari 2600 | About 36 platforms |
-| What a game can be | Visual: two sprites, one screen. Code: anything in 4K | Anything the console can do |
+| What a game can be | Visual: two sprites, up to 4 screens, 4K or 8K/8kSC. Code: anything in 2K–32K | Anything the console can do |
 | Debugger | None. A lines-per-frame check only | Step, step back, breakpoints, memory, a per-scanline timing view |
 | Errors | Mapped to your line, in plain words | The compiler's own messages |
 | Help while typing | Notes on registers, instructions and commands | None found |
@@ -536,12 +533,11 @@ sense, without writing 6502: a timeline of parts, each part an effect
 (colour bars, a playfield pattern, a 48-pixel logo, scrolling text), with
 the person choosing colours, timing and words.
 
-- Each effect is a kernel written once and proven to keep 262 lines, the
-  Lockstep way (`../lockstep`). The person changes only its data, so the
+- Each effect is a kernel written once and proven to keep 262 lines (the
+  Lockstep approach). The person changes only its data, so the
   timing cannot break.
 - The parts are joined on one cartridge using the bankswitching of the
   console's own time: F8, F6 or F4, with a Superchip if needed. No ARM.
-  That is the line drawn in `../atari-demo-ideas.md`.
 - Music comes from TIATracker songs rather than a new tracker. Its player
   is Apache 2.0.
 - The Learn tab could show its working: click a line of the picture and
@@ -566,18 +562,13 @@ back, a folded manual and a poster. Each comes out as a PNG and a page or
 PDF to print.
 
 The rule that shapes it comes from the studio's own games: image models
-cannot spell (`../wake-diver/art/README.md`). Paintings are made with no
-lettering, and Cartwright sets all the type itself.
+cannot spell. Paintings are made with no lettering, and Cartwright sets all the type itself.
 
-What already exists to learn from:
+What already exists to learn from (sibling studio repos):
 
-- `../wake-diver/tools/compose_box.py` (box front, adapted from Deep Six's
-  shared one), `compose_print.py` (labels and box back), `chart_poster.py`
-  and `manual_pictures.py`.
-- `../please-go-on/downloads/`: a full print kit (label, end label, box
-  front and back, poster) as PNG and PDF.
-- Stella's Evolution's `site/compose_box.py`, the same layout across four
-  boxes.
+- Wake Diver's box/print/poster/manual composition scripts.
+- Please Go On's full print kit (label, end label, box front and back, poster) as PNG and PDF.
+- Stella's Evolution's `compose_box.py` layout across four boxes.
 
 Phases, each useful without the next:
 

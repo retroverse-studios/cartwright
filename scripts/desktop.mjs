@@ -7,8 +7,8 @@
 // file beside every file. Tauri reads every file in src-tauri/capabilities as
 // JSON and stops on those, so they are removed before each build.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { homedir, platform } from 'node:os';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir, platform, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,6 +61,7 @@ if (platform() === 'darwin' && root.startsWith('/Volumes/') && !env.CARGO_TARGET
 // key if this computer has it; otherwise build without update files, which is
 // fine for trying the app out.
 const extra = [];
+let tempConfig = '';
 if (mode === 'build' && !env.TAURI_SIGNING_PRIVATE_KEY) {
   const key = join(homedir(), '.certs', 'cartwright-updater.key');
   const password = join(homedir(), '.certs', 'cartwright-updater.password');
@@ -69,8 +70,12 @@ if (mode === 'build' && !env.TAURI_SIGNING_PRIVATE_KEY) {
     env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD = readFileSync(password, 'utf8').trim();
   } else {
     console.log('No update-signing key on this computer: building without update files.');
-    extra.push('--config', JSON.stringify({ bundle: { createUpdaterArtifacts: false } }));
+    // Write a temp config file rather than inline JSON so Windows cmd.exe never strips quotes.
+    tempConfig = join(tmpdir(), `cartwright-no-updater-${process.pid}.json`);
+    writeFileSync(tempConfig, JSON.stringify({ bundle: { createUpdaterArtifacts: false } }));
+    extra.push('--config', tempConfig);
   }
 }
 const result = spawnSync('npx', ['tauri', mode, ...extra, ...process.argv.slice(3)], { cwd: root, env, stdio: 'inherit', shell: platform() === 'win32' });
+if (tempConfig) rmSync(tempConfig, { force: true });
 process.exit(result.status ?? 1);

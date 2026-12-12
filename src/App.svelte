@@ -89,7 +89,7 @@
   });
 
   function onTabKey(e: KeyboardEvent, index: number) {
-    let next = index;
+    let next: number;
     if (e.key === 'ArrowRight') next = (index + 1) % TABS.length;
     else if (e.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
     else if (e.key === 'Home') next = 0;
@@ -101,7 +101,7 @@
   }
 
   function onScreenTabKey(e: KeyboardEvent, index: number, total: number) {
-    let next = index;
+    let next: number;
     if (e.key === 'ArrowRight') next = (index + 1) % total;
     else if (e.key === 'ArrowLeft') next = (index - 1 + total) % total;
     else if (e.key === 'Home') next = 0;
