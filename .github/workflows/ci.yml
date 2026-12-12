@@ -1,4 +1,4 @@
-# The gate for pull requests: type check, tests and build.
+# The gate for pull requests: type check, lint, tests, build and Rust check.
 # Shared pipeline: michael-borck/app-hq/.github/workflows/ci-node.yml
 # See michael-borck/app-hq/patterns/git-workflow.md
 name: CI
@@ -19,3 +19,30 @@ jobs:
     uses: michael-borck/app-hq/.github/workflows/ci-node.yml@main
     with:
       node-version: '24'
+
+  lint-and-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run check:version
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo check --manifest-path src-tauri/Cargo.toml --locked
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked -- -D warnings

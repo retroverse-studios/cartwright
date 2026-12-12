@@ -76,7 +76,20 @@ export function describeChanges(before: Project, after: Project): string[] {
   if (before.backgroundColor !== after.backgroundColor) out.push('The background changes colour.');
   if (before.scoreColor !== after.scoreColor) out.push('The score changes colour.');
   if (before.solidWalls !== after.solidWalls) out.push(after.solidWalls ? 'Walls now stop you.' : 'You can now pass through walls.');
+  if (before.rowGaps !== after.rowGaps) out.push(after.rowGaps ? 'Gaps between background rows are switched on.' : 'Background rows are joined together.');
+  if (before.detail !== after.detail) out.push(after.detail === 'fine' ? 'The background switches to fine detail.' : 'The background switches to standard detail.');
+  if (!same(before.moreScreens, after.moreScreens)) {
+    const c0 = before.moreScreens.length + 1;
+    const c1 = after.moreScreens.length + 1;
+    out.push(c0 !== c1 ? `The game now has ${c1} ${c1 === 1 ? 'screen' : 'screens'} instead of ${c0}.` : 'The extra screens are changed.');
+  }
   if (usesGoal(after) && (!usesGoal(before) || !same(before.goal, after.goal))) out.push(usesGoal(before) ? 'The goal moves.' : 'A goal appears on the screen.');
+
+  // ---- Title and music ----
+  if (before.title.enabled !== after.title.enabled) out.push(after.title.enabled ? 'A title screen is switched on.' : 'The title screen is switched off.');
+  else if (after.title.enabled && !same(before.title, after.title)) out.push('The title screen is changed.');
+  if (before.playSong !== after.playSong) out.push(after.playSong ? 'The tune now plays during the game.' : 'The tune is switched off during the game.');
+  else if (!same(before.song, after.song)) out.push('The tune is changed.');
 
   // ---- Lives and rules ----
   if (before.lives !== after.lives) {
@@ -88,9 +101,15 @@ export function describeChanges(before: Project, after: Project): string[] {
   const r1 = after.rules.map((r) => ruleSentence(r, other1) || 'A rule that only plays a sound or flashes.');
   for (const line of missing(r0, r1)) out.push(`Rule removed: ${line}`);
   for (const line of missing(r1, r0)) out.push(`Rule added: ${line}`);
-  // Sounds and flashes are left out of the sentences, so compare them on their own.
-  const extras = (p: Project) => p.rules.map((r) => r.then.filter((a) => a.type === 'sound' || a.type === 'flash').map((a) => (a.type === 'sound' ? a.sound : 'flash')));
-  if (!out.some((l) => l.startsWith('Rule')) && !same(extras(before), extras(after))) out.push('The sounds the rules play are changed.');
+  // Sounds and flashes are left out of the sentences, so compare them independently of rule order.
+  const soundsOf = (p: Project) =>
+    p.rules.flatMap((r) => r.then.filter((a) => a.type === 'sound').map((a) => `${r.when.type}:${a.sound}`)).sort();
+  const flashesOf = (p: Project) =>
+    p.rules.flatMap((r) => r.then.filter((a) => a.type === 'flash').map(() => r.when.type)).sort();
+  if (!out.some((l) => l.startsWith('Rule'))) {
+    if (!same(soundsOf(before), soundsOf(after))) out.push('The sounds the rules play are changed.');
+    if (!same(flashesOf(before), flashesOf(after))) out.push('The screen flashes in the rules are changed.');
+  }
 
   return out;
 }

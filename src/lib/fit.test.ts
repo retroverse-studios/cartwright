@@ -287,4 +287,17 @@ describe('a Sprites, Screen and Rules game that outgrows 4K', () => {
     // Taking both away would bring the game back under the limit.
     expect(parts[0].bytes + parts[1].bytes).toBeGreaterThan(result.tooBig!.over);
   });
+
+  it('also measures the room taken by a title screen and extra screens', async () => {
+    const project = defaultProject();
+    project.title.enabled = true;
+    project.moreScreens = [project.playfield.map((row) => [...row])];
+    project.rules.push({
+      id: 'next',
+      when: { type: 'edge', seconds: 1, score: 100, edge: 'right' },
+      then: [newAction('next-screen')],
+    });
+    const parts = await measureParts(project, async (source) => build(source, 'bas'));
+    expect(parts.map((p) => p.part)).toEqual(expect.arrayContaining(['title', 'screens']));
+  });
 });

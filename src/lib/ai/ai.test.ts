@@ -419,4 +419,42 @@ describe('testing the connection and finding models', () => {
     const server = fakeServer([{ status: 404, json: { error: { message: 'not found' } } }]);
     await expect(findModels({ ...anthropic(), anthropicBaseUrl: 'https://example.com/anthropic' }, { fetch: server.fetch })).rejects.toThrow(/does not list its models/);
   });
+
+  it('rejects insecure or malformed base URLs while allowing localhost HTTP', async () => {
+    const { parseBaseUrl, isLocalUrl, isAnthropicItself } = await import('./models');
+    expect(() => parseBaseUrl('http://api.openai.com/v1')).toThrow(/https:\/\//);
+    expect(() => parseBaseUrl('file:///etc/passwd')).toThrow(/https:\/\//);
+    expect(() => parseBaseUrl('https://user:pass@api.openai.com/v1')).toThrow(/username/);
+    expect(() => parseBaseUrl('https://api.openai.com/v1?x=1')).toThrow(/query/);
+    expect(() => parseBaseUrl('')).toThrow(/server address/);
+    expect(parseBaseUrl('http://localhost:11434/v1/')).toBe('http://localhost:11434/v1');
+    expect(parseBaseUrl('http://127.0.0.1:1234/v1')).toBe('http://127.0.0.1:1234/v1');
+    expect(isLocalUrl('http://localhost')).toBe(true);
+    expect(isLocalUrl('https://evil.example/?x=//localhost/')).toBe(false);
+    expect(isAnthropicItself('HTTPS://API.ANTHROPIC.COM:443/')).toBe(true);
+  });
+
+  it('refuses connection tests when AI level is off and handles non-JSON/truncated replies cleanly', async () => {
+    const { testConnection } = await import('./index');
+    await expect(testConnection({ ...anthropic(), level: 'off' })).rejects.toThrow(/turned off/);
+    const { extractJsonObject, truncateAtLine } = await import('./models');
+    expect(truncateAtLine('a'.repeat(500), 100)).toHaveLength(100);
+    expect(extractJsonObject('Here is {a note} and the design: {"name":"Hi"} trailing')).toEqual({ name: 'Hi' });
+    expect(() => extractJsonObject('42')).toThrow();
+    const { parseBlurb } = await import('./blurb');
+    expect(parseBlurb('TAGLINE: Fun\nDESCRIPTION:\nLine one. Description: still kept.')).toEqual({
+      tagline: 'Fun',
+      description: 'Line one. Description: still kept.',
+    });
+  });
+
+  it('regrids fine-detail projects cleanly in projectToDesign and accepts lowercase x pixels', async () => {
+    const { changeDetail } = await import('../project');
+    const fine = changeDetail(defaultProject(), 'fine');
+    const design = projectToDesign(fine);
+    expect(design.playfield).toHaveLength(11);
+    design.player.picture = ['..xxxx..', '.xxxxxx.'];
+    const { project } = designToProject(design);
+    expect(project.player.sprite.rows[0].slice(2, 6)).toEqual([true, true, true, true]);
+  });
 });

@@ -25,10 +25,11 @@ const newId = () => `p${Date.now().toString(36)}${(counter++).toString(36)}`;
 
 /** A file name nothing else on the shelf has: "game.bas", "game 2.bas"... */
 export function freeName(shelf: Shelf, wanted: string): string {
-  const clean = wanted.trim().replace(/[\\/:*?"<>|]+/g, '-') || 'program.bas';
+  const clean = wanted.trim().replace(/[\\/:*?"<>|]+/g, '-').replace(/^\.+|\.+$/g, '') || 'program.bas';
   const dot = clean.lastIndexOf('.');
-  const stem = dot > 0 ? clean.slice(0, dot) : clean;
-  const ending = dot > 0 ? clean.slice(dot) : '.bas';
+  const hasEnding = dot > 0 && dot < clean.length - 1;
+  const stem = hasEnding ? clean.slice(0, dot) : clean;
+  const ending = hasEnding ? clean.slice(dot) : '.bas';
   const taken = new Set(shelf.programs.map((p) => p.name.toLowerCase()));
   let name = stem + ending;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem} ${n}${ending}`;

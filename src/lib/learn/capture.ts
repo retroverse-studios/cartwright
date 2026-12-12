@@ -46,12 +46,33 @@ const CTRLPF = 0x0a, REFP0 = 0x0b, REFP1 = 0x0c, PF0 = 0x0d, PF1 = 0x0e, PF2 = 0
 const LINES_PER_FRAME = 262;
 const CLOCKS_PER_LINE = 228;
 
+interface RawLineRecord {
+  left0: number;
+  left1: number;
+  left2: number;
+  right0: number;
+  right1: number;
+  right2: number;
+  mirrored: boolean;
+  pfColor: number;
+  bgColor: number;
+  grp0: number;
+  grp1: number;
+  color0: number;
+  color1: number;
+}
+
 interface LineRecord {
   blocks: boolean[];
   pfColor: number;
   bgColor: number;
-  grp: [number, number];
-  color: [number, number];
+}
+
+const POPCOUNT = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  let n = 0;
+  for (let v = i; v; v &= v - 1) n++;
+  POPCOUNT[i] = n;
 }
 
 const reverse8 = (b: number) => {
@@ -68,6 +89,30 @@ function halfLine(pf0: number, pf1: number, pf2: number): boolean[] {
   for (let bit = 0; bit <= 7; bit++) blocks.push((pf2 & (1 << bit)) !== 0); // PF2: low bit first
   return blocks;
 }
+
+function decodeScreenFrame(raw: RawLineRecord[]): LineRecord[] {
+  return raw.map((line) => {
+    const right = halfLine(line.right0, line.right1, line.right2);
+    if (line.mirrored) right.reverse();
+    return {
+      blocks: [...halfLine(line.left0, line.left1, line.left2), ...right],
+      pfColor: line.pfColor,
+      bgColor: line.bgColor,
+    };
+  });
+}
+
+const mostCommonColor = (counts: Uint32Array, fallback: number) => {
+  let best = fallback;
+  let bestCount = 0;
+  for (let i = 0; i < counts.length; i++) {
+    if (counts[i] > bestCount) {
+      bestCount = counts[i];
+      best = i << 1;
+    }
+  }
+  return best;
+};
 
 const mostCommon = (values: number[], fallback: number) => {
   const counts = new Map<number, number>();
@@ -136,14 +181,24 @@ function toScreen(frame: LineRecord[]): CapturedScreen | null {
 
   // Cartwright's playfield is the middle 32 of the machine's 40 blocks.
   const edgeUsed = picture.some((line) => line.blocks.some((on, i) => on && (i < 4 || i >= 36)));
-  const column = (c: number) => (edgeUsed ? Math.floor((c * 40) / PLAYFIELD_WIDTH) : c + 4);
+  const colRange = (c: number): [number, number] => {
+    if (!edgeUsed) return [c + 4, c + 5];
+    const from = Math.floor((c * 40) / PLAYFIELD_WIDTH);
+    const to = Math.max(from + 1, Math.floor(((c + 1) * 40) / PLAYFIELD_WIDTH));
+    return [from, to];
+  };
+  const cellOn = (blocks: boolean[], c: number) => {
+    const [from, to] = colRange(c);
+    for (let i = from; i < to && i < blocks.length; i++) if (blocks[i]) return true;
+    return false;
+  };
 
   const playfield = Array.from({ length: PLAYFIELD_HEIGHT }, (_, row) => {
     const from = Math.floor((row * picture.length) / PLAYFIELD_HEIGHT);
     const to = Math.max(from + 1, Math.floor(((row + 1) * picture.length) / PLAYFIELD_HEIGHT));
     return Array.from({ length: PLAYFIELD_WIDTH }, (_, c) => {
       let on = 0;
-      for (let y = from; y < to && y < picture.length; y++) if (picture[y].blocks[column(c)]) on++;
+      for (let y = from; y < to && y < picture.length; y++) if (cellOn(picture[y].blocks, c)) on++;
       return on * 2 >= Math.min(to, picture.length) - from;
     });
   });
@@ -154,7 +209,7 @@ function toScreen(frame: LineRecord[]): CapturedScreen | null {
   let wrong = 0;
   picture.forEach((line, y) => {
     const row = Math.min(PLAYFIELD_HEIGHT - 1, Math.floor((y * PLAYFIELD_HEIGHT) / picture.length));
-    for (let c = 0; c < PLAYFIELD_WIDTH; c++) if (line.blocks[column(c)] !== playfield[row][c]) wrong++;
+    for (let c = 0; c < PLAYFIELD_WIDTH; c++) if (cellOn(line.blocks, c) !== playfield[row][c]) wrong++;
   });
   const detailed = wrong > picture.length * PLAYFIELD_WIDTH * 0.03;
   if (detailed) notes.push('it has finer detail than 11 rows can show');
@@ -188,9 +243,9 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
   const buttons = [stick.getLeft(), stick.getRight(), stick.getUp(), stick.getDown()];
   const reset = machine.getControlPanel().getResetButton();
 
-  const shapes = new Map<string, { bytes: number[]; colors: number[]; channel: 0 | 1; seen: number }>();
-  const screens: LineRecord[][] = [];
-  let frame: LineRecord[] = [];
+  const shapes = new Map<string, { bytes: number[]; colorCounts: Uint32Array; channel: 0 | 1; seen: number }>();
+  const screens: RawLineRecord[][] = [];
+  let frame: RawLineRecord[] = [];
   let frameCount = 0;
   let linesThisFrame = 0;
   let inVsync = false;
@@ -202,27 +257,35 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
     // Sprites: each unbroken run of non-empty lines on a channel is one shape.
     const seenThisFrame = new Set<string>();
     for (const channel of [0, 1] as const) {
-      let run: LineRecord[] = [];
+      const runBytes: number[] = [];
+      const runColors: number[] = [];
       const finish = () => {
-        if (run.length >= 2 && run.length <= 64) {
-          const bytes = run.map((line) => line.grp[channel]);
-          const pixels = bytes.reduce((n, b) => n + b.toString(2).replace(/0/g, '').length, 0);
+        if (runBytes.length >= 2 && runBytes.length <= 64) {
+          let pixels = 0;
+          for (let i = 0; i < runBytes.length; i++) pixels += POPCOUNT[runBytes[i]];
           if (pixels >= 4) {
-            const key = `${channel}:${bytes.join(',')}`;
+            const key = `${channel}:${runBytes.join(',')}`;
             let shape = shapes.get(key);
-            if (!shape) shapes.set(key, (shape = { bytes, colors: [], channel, seen: 0 }));
-            shape.colors.push(...run.map((line) => line.color[channel]));
+            if (!shape) shapes.set(key, (shape = { bytes: runBytes.slice(), colorCounts: new Uint32Array(128), channel, seen: 0 }));
+            for (let i = 0; i < runColors.length; i++) shape.colorCounts[(runColors[i] & 0xfe) >>> 1]++;
             if (!seenThisFrame.has(key)) shape.seen++;
             seenThisFrame.add(key);
           }
         }
-        run = [];
+        runBytes.length = 0;
+        runColors.length = 0;
       };
-      for (const line of frame) {
-        if (line.grp[channel] !== 0) run.push(line);
-        else finish();
+      for (let i = 0; i < frame.length; i++) {
+        const line = frame[i];
+        const grp = channel === 0 ? line.grp0 : line.grp1;
+        if (grp !== 0) {
+          runBytes.push(grp);
+          runColors.push(channel === 0 ? line.color0 : line.color1);
+        } else if (runBytes.length > 0) {
+          finish();
+        }
       }
-      finish();
+      if (runBytes.length > 0) finish();
     }
 
     // Background: keep a snapshot now and then, once the game has got going.
@@ -244,6 +307,9 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
   // line it controls, so playfields that change half way across come out
   // right. The beam position is re-read every time, because a program can
   // reset the chip's line counter (most do, once, while starting up).
+  if (typeof chip._hctr !== 'number') {
+    throw new Error('Emulator horizontal counter (_hctr) is unavailable.');
+  }
   const runTo = (position: number) => {
     const clocks = (position - chip._hctr + CLOCKS_PER_LINE) % CLOCKS_PER_LINE;
     if (clocks > 0) machine.tick(clocks);
@@ -260,11 +326,10 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
     const mirrored = (latest[CTRLPF] & 0x01) !== 0;
     const visible = (latest[VBLANK] & 0x02) === 0;
     const vsync = (latest[VSYNC] & 0x02) !== 0;
-    const grp: [number, number] = [
-      latest[REFP0] & 0x08 ? reverse8(latest[GRP0]) : latest[GRP0],
-      latest[REFP1] & 0x08 ? reverse8(latest[GRP1]) : latest[GRP1],
-    ];
-    const color: [number, number] = [latest[COLUP0] & 0xfe, latest[COLUP1] & 0xfe];
+    const grp0 = latest[REFP0] & 0x08 ? reverse8(latest[GRP0]) : latest[GRP0];
+    const grp1 = latest[REFP1] & 0x08 ? reverse8(latest[GRP1]) : latest[GRP1];
+    const color0 = latest[COLUP0] & 0xfe;
+    const color1 = latest[COLUP1] & 0xfe;
     const pfColor = latest[COLUPF] & 0xfe;
     const bgColor = latest[COLUBK] & 0xfe;
     runTo(156);
@@ -279,14 +344,7 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
     runTo(0);
 
     if (visible && !vsync) {
-      const right = halfLine(right0, right1, right2);
-      frame.push({
-        blocks: [...halfLine(left0, left1, left2), ...(mirrored ? right.reverse() : right)],
-        pfColor,
-        bgColor,
-        grp,
-        color,
-      });
+      frame.push({ left0, left1, left2, right0, right1, right2, mirrored, pfColor, bgColor, grp0, grp1, color0, color1 });
     }
 
     // A new picture starts when the sync signal ends. A program that never
@@ -304,12 +362,12 @@ export async function captureLook(rom: Uint8Array, options: { frames?: number } 
     const key = rows.map((row) => row.map((on) => (on ? '1' : '0')).join('')).join('/');
     if (unique.has(key)) continue;
     unique.add(key);
-    sprites.push({ rows, color: mostCommon(shape.colors, 0x0e), channel: shape.channel, seen: shape.seen, note });
+    sprites.push({ rows, color: mostCommonColor(shape.colorCounts, 0x0e), channel: shape.channel, seen: shape.seen, note });
     if (sprites.length >= 24) break;
   }
 
   // ---- Background: the middle snapshot, a moment that is neither start-up nor end ----
-  const screen = screens.length ? toScreen(screens[Math.floor(screens.length / 2)]) : null;
+  const screen = screens.length ? toScreen(decodeScreenFrame(screens[Math.floor(screens.length / 2)])) : null;
 
   return { sprites, screen, framesWatched: frameCount };
 }

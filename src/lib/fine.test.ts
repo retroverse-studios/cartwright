@@ -51,7 +51,7 @@ describe('changing the detail', () => {
     const p = defaultProject();
     const fine = changeDetail(p, 'fine');
     for (const [x, y] of [[33, 48], [60, 20], [121, 80]]) {
-      expect(spriteHitsWall(fine.playfield, x, y, 8, 4), `${x},${y}`).toBe(spriteHitsWall(p.playfield, x, y, 8));
+      expect(spriteHitsWall(fine.playfield, x, y, 8, geometry('fine').unit), `${x},${y}`).toBe(spriteHitsWall(p.playfield, x, y, 8));
     }
     expect(yMaxFor('fine')).toBeGreaterThanOrEqual(yMaxFor('standard'));
   });

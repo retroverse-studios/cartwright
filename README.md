@@ -61,7 +61,7 @@ been tried on a Mac only.
 
 ## Run it on your own computer
 
-You need [Node.js](https://nodejs.org/) 20 or later.
+You need [Node.js](https://nodejs.org/) 22.12 or later (Node 24 recommended).
 
 ```sh
 npm install
@@ -167,8 +167,9 @@ manual's examples), there is no debugger, and a program is one file.
 ## The desktop app
 
 The same app in its own window, built with [Tauri](https://tauri.app/). It
-adds system Save and Open windows; everything else is identical to the web
-version, and it needs no internet connection once installed.
+adds a native Save window and OS keychain storage for AI keys; everything else
+is identical to the web version, and it needs no internet connection once
+installed.
 
 ```sh
 npm run desktop:build
@@ -224,7 +225,7 @@ the help cannot quietly go out of date.
 
 ## The AI helper
 
-Optional, and off unless you set it up. One setting says how much it may do:
+Optional, and inactive until you configure a key or local model (default level: Suggest, or switch to Off so nothing is ever shown). One setting says how much it may do:
 
 - **Off:** no AI anywhere in Cartwright, and nothing is sent.
 - **Tutor:** answers "how do I...?" with the steps to take in Cartwright's own

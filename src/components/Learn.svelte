@@ -1,15 +1,17 @@
 <script lang="ts">
   // The Learn tab: open a cartridge file, play it, see what it draws, read its
   // program as assembly, and get an explanation in plain words.
+  import { onDestroy } from 'svelte';
   import BlockCanvas from './BlockCanvas.svelte';
-  import { AiError, allows, canUse, loadSettings } from '../lib/ai';
+  import { AiError } from '../lib/ai';
   import { explainProgram } from '../lib/ai/explain';
   import { spawnPoints, spriteHeight, spriteHitsWall, yMaxFor } from '../lib/codegen';
-  import { analyzeInWorker, type Analysis } from '../lib/learn';
+  import { analyzeInWorker, terminateLearnWorker, type Analysis } from '../lib/learn';
   import type { CapturedSprite } from '../lib/learn/capture';
   import { listingText } from '../lib/learn/listing';
   import { cssColor } from '../lib/palette';
   import { addSource, geometry, regrid, type Project } from '../lib/project';
+  import { aiStore } from '../lib/stores/ai.svelte';
 
   interface Props {
     project: Project;
@@ -36,14 +38,26 @@
   let explaining = $state(false);
   let explanation = $state<{ text: string; shortened: boolean } | null>(null);
   let explainError = $state('');
-  let aiReady = $state(canUse(loadSettings(), 'tutor'));
-  const aiOff = !allows(loadSettings(), 'tutor');
+  const aiReady = $derived(aiStore.canUse('tutor'));
+  const aiOff = $derived(!aiStore.allows('tutor'));
   let controller: AbortController | null = null;
+  let studyController: AbortController | null = null;
+  let studyRequest = 0;
+
+  onDestroy(() => {
+    controller?.abort();
+    studyController?.abort();
+    terminateLearnWorker();
+  });
 
   /** The cartridge being studied, by file name, or '' for the person's own game. */
   let studying = $state('');
 
   async function study(bytes: Uint8Array, name: string, own = false) {
+    const mine = ++studyRequest;
+    studyController?.abort();
+    const ctrl = new AbortController();
+    studyController = ctrl;
     studying = own ? '' : name;
     error = '';
     borrowed = '';
@@ -53,12 +67,17 @@
     rom = bytes;
     busy = true;
     try {
-      analysis = await analyzeInWorker(bytes, name);
+      const result = await analyzeInWorker(bytes, name, ctrl.signal);
+      if (mine !== studyRequest) return;
+      analysis = result;
     } catch (e) {
+      if (mine !== studyRequest || (e as Error)?.name === 'AbortError') return;
       error = String((e as Error).message ?? e);
     } finally {
-      busy = false;
-      aiReady = canUse(loadSettings(), 'tutor');
+      if (mine === studyRequest) {
+        busy = false;
+        studyController = null;
+      }
     }
   }
 
@@ -149,22 +168,28 @@
   // ---- AI explanation (optional) ----
   async function explain(kind: 'code' | 'design' = 'code') {
     if (!analysis) return;
+    controller?.abort();
     explainError = '';
     explanation = null;
     explaining = true;
-    controller = new AbortController();
+    const ctrl = new AbortController();
+    controller = ctrl;
     try {
       explanation = await explainProgram(
-        loadSettings(),
+        aiStore.snapshot(),
         { facts: analysis.facts, listing: listingText(analysis.listing, { showData: false, compact: true }) },
-        { signal: controller.signal },
+        { signal: ctrl.signal },
         kind,
       );
     } catch (e) {
-      explainError = e instanceof AiError ? e.message : `Something went wrong: ${(e as Error).message ?? e}`;
+      if ((e as Error)?.name !== 'AbortError') {
+        explainError = e instanceof AiError ? e.message : `Something went wrong: ${(e as Error).message ?? e}`;
+      }
     } finally {
-      explaining = false;
-      controller = null;
+      if (controller === ctrl) {
+        explaining = false;
+        controller = null;
+      }
     }
   }
 
@@ -505,12 +530,5 @@
     font-size: 12px;
     line-height: 1.45;
     margin: 8px 0 0;
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
 </style>

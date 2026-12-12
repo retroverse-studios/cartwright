@@ -42,6 +42,18 @@ describe('describeChanges', () => {
     expect(lines.some((l) => l.startsWith('Rule removed: When your lives run out'))).toBe(true);
     expect(lines.some((l) => l.endsWith('is taken out of the game.'))).toBe(true);
   });
+
+  it('notices detail, rowGaps, title and music changes', () => {
+    const before = defaultProject();
+    const after = copy(before);
+    after.rowGaps = true;
+    after.title.enabled = true;
+    after.playSong = true;
+    const lines = describeChanges(before, after);
+    expect(lines.some((l) => l.includes('Gaps between background rows'))).toBe(true);
+    expect(lines.some((l) => l.includes('title screen'))).toBe(true);
+    expect(lines.some((l) => l.includes('tune now plays'))).toBe(true);
+  });
 });
 
 describe('describeChanges after a round trip through the AI format', () => {

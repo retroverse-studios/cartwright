@@ -44,6 +44,13 @@ describe('the memory table in Help', () => {
     expect(game((p) => (p.lives = 3))).toBe(M.lives);
     expect(game((p) => p.rules.push(rule('fire', 'sound')))).toBe(M.fireRules + M.sound);
     expect(game((p) => p.rules.push(rule('fire', 'game-over')))).toBe(M.fireRules + M.gameOver);
+    expect(game((p) => p.rules.push(rule('fire', 'flash')))).toBe(M.fireRules + M.flash);
+    expect(game((p) => p.rules.push(rule('place', 'score')))).toBe(M.placeRules);
+    expect(game((p) => p.rules.push(rule('edge', 'score')))).toBe(M.eachEdgeRule);
+    expect(game((p) => p.rules.push(rule('fire', 'shoot')))).toBe(M.fireRules + M.shoot);
+    expect(game((p) => { p.rowGaps = true; p.rules.push(rule('fire', 'enemy-shoot')); })).toBe(M.fireRules + M.enemyShoot);
+    expect(game((p) => { p.moreScreens = [p.playfield]; p.rules.push(rule('fire', 'next-screen')); })).toBe(M.fireRules + M.manyScreens);
+    expect(game((p) => { p.enemy.behavior = 'chase'; p.rules.push(rule('fire', 'enemy-faster')); })).toBe(M.movingSprite + M.fireRules + M.changesPace);
     expect(game((p) => (p.title.enabled = true))).toBe(M.title);
     expect(
       game((p) => {

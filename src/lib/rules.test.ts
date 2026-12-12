@@ -466,6 +466,30 @@ describe('the next screen', () => {
     const fine = changeDetail(loaded, 'fine');
     expect(fine.moreScreens[0]).toHaveLength(geometry('fine').rows);
   });
+
+  it('does not emit duplicate gamepicture tables when title and multiple screens are both enabled', () => {
+    const p = rooms('fine');
+    p.title.enabled = true;
+    const { source } = generate(p);
+    expect(source).not.toContain('drawgame');
+    expect(source).not.toContain('gamepicture');
+    expect(compile(source).ok).toBe(true);
+  });
+});
+
+describe('rule dependency filtering', () => {
+  it('prunes shot rules cleanly when the only shoot action was in a skipped wall rule', () => {
+    const p = room();
+    p.solidWalls = false;
+    p.enemy.enabled = true;
+    p.rules = [
+      rule('wall', [act('shoot')]),
+      rule('shot', [act('score')]),
+    ];
+    const out = generate(p);
+    expect(out.source).not.toContain('shotdir');
+    expect(compile(out.source).ok).toBe(true);
+  });
 });
 
 describe('the AI helper', () => {

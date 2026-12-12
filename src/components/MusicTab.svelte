@@ -31,7 +31,7 @@
     /** Whether a playing tune restarts after each change. */
     autoUpdate: boolean;
     /** Plays a cartridge in the game screen. `what` says what it is, for the status line. */
-    onplay: (rom: Uint8Array, what: string, fileName: string) => Promise<void>;
+    onplay: (rom: Uint8Array, what: string, fileName: string, focus?: boolean) => Promise<void>;
     onstop: () => void;
     /** Puts a program on the Code tab and goes there. */
     oncode: (fileName: string, source: string) => void;
@@ -51,7 +51,7 @@
   let hover = $state('');
   let request = 0;
 
-  async function playSong(what: Song, label: string) {
+  async function playSong(what: Song, label: string, focus = false) {
     const mine = ++request;
     const built = await compileInWorker(songToAssembly(what, title), 'asm');
     if (mine !== request) return;
@@ -60,17 +60,17 @@
       return;
     }
     note = '';
-    await onplay(built.rom, label, `${safeFileName(title, 'tune')}-tune`);
+    await onplay(built.rom, label, `${safeFileName(title, 'tune')}-tune`, focus);
   }
 
   /** Plays the whole tune. The Play button at the top calls this. */
-  export function run() {
+  export function run(focus = true) {
     if (isEmpty(song)) {
       note = 'The tune has no notes yet. Click a square in one of the grids to add one.';
       return Promise.resolve();
     }
     live = true;
-    return playSong($state.snapshot(song) as Song, 'your tune');
+    return playSong($state.snapshot(song) as Song, 'your tune', focus);
   }
 
   function stop() {
@@ -82,9 +82,10 @@
   // While the tune is playing, start it again a moment after each change.
   let timer: ReturnType<typeof setTimeout> | undefined;
   $effect(() => {
-    JSON.stringify(song);
+    const snap = $state.snapshot(song);
+    void snap;
     clearTimeout(timer);
-    if (untrack(() => live && autoUpdate)) timer = setTimeout(() => void run(), 500);
+    if (untrack(() => live && autoUpdate)) timer = setTimeout(() => void run(false), 500);
     return () => clearTimeout(timer);
   });
 
@@ -99,7 +100,7 @@
     one.channels[0] = { ...one.channels[0], volume: song.channels[channel].volume, fade: false };
     one.channels[0].notes[0] = { ...n };
     one.channels[0].notes[1] = { ...n };
-    void playSong(one, noteName(n));
+    void playSong(one, noteName(n), false);
   }
 
   const same = (a: Note | null, row: Row) => a !== null && a.audc === row.audc && a.audf === row.audf;
@@ -177,6 +178,36 @@
       return { index, channel, rows, elsewhere, hasElsewhere: elsewhere.some(Boolean) };
     }),
   );
+  let cursor = $state<[{ r: number; s: number }, { r: number; s: number }]>([
+    { r: 0, s: 0 },
+    { r: 0, s: 0 },
+  ]);
+
+  function onRollKey(e: KeyboardEvent, ch: 0 | 1, rows: Row[]) {
+    if (!rows.length) return;
+    let { r, s } = cursor[ch];
+    if (e.key === 'ArrowRight') s = (s + 1) % steps;
+    else if (e.key === 'ArrowLeft') s = (s - 1 + steps) % steps;
+    else if (e.key === 'ArrowDown') r = (r + 1) % rows.length;
+    else if (e.key === 'ArrowUp') r = (r - 1 + rows.length) % rows.length;
+    else if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      const row = rows[Math.min(r, rows.length - 1)];
+      const notes = project.song.channels[ch].notes;
+      if (same(notes[s], row)) {
+        notes[s] = null;
+      } else {
+        notes[s] = { audc: row.audc, audf: row.audf };
+        if (audition && !live) hear(notes[s]!, ch);
+      }
+      return;
+    } else return;
+    e.preventDefault();
+    cursor[ch] = { r, s };
+    const row = rows[r];
+    hover = `Step ${s + 1}: ${row.label}${row.hz ? ` (${Math.round(row.hz)} Hz${row.cents ? `, ${row.cents > 0 ? '+' : '−'}${Math.abs(row.cents)} cents` : ''})` : ''}`;
+    (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-row="${r}"][data-step="${s}"]`)?.focus();
+  }
 </script>
 
 <p class="help">
@@ -186,7 +217,7 @@
 </p>
 
 <div class="bar">
-  <button type="button" class="primary small" onclick={run}>{live ? 'Play again' : 'Play the tune'}</button>
+  <button type="button" class="primary small" onclick={() => run(true)}>{live ? 'Play again' : 'Play the tune'}</button>
   <button type="button" class="small" onclick={stop}>Stop</button>
   <label class="field">
     <span>Speed</span>
@@ -246,13 +277,16 @@
     <p class="muted">{VOICES.find((v) => v.id === grid.channel.voice)?.about}</p>
 
     <div class="scroll">
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="roll"
+        role="grid"
+        tabindex="-1"
+        aria-label="Channel {grid.index + 1} notes"
         style:--steps={steps}
         onpointerdown={(e) => press(e, grid.index, grid.rows)}
         onpointermove={(e) => point(e, grid.rows)}
         onpointerleave={() => (hover = '')}
+        onkeydown={(e) => onRollKey(e, grid.index, grid.rows)}
       >
         {#if grid.hasElsewhere}
           <div class="label other" title="Notes drawn with another sound. They still play. Click one to remove it.">Other</div>
@@ -264,6 +298,7 @@
               class:beat={step % 4 === 0}
               class:barline={step % STEPS_PER_BAR === 0}
               title={n ? `${noteName(n)}. Click to remove.` : ''}
+              aria-label={n ? `Step ${step + 1}, ${noteName(n)} from another voice, click to remove` : `Step ${step + 1}, empty`}
               disabled={n === null}
               onclick={() => (project.song.channels[grid.index].notes[step] = null)}
             ></button>
@@ -274,13 +309,20 @@
             {row.label}{#if row.hz && Math.abs(row.cents) > 9}<small>{row.cents > 0 ? '+' : '−'}{Math.abs(row.cents)}</small>{/if}
           </div>
           {#each grid.channel.notes as n, step}
+            {@const active = same(n, row)}
+            {@const isFocused = r === Math.min(cursor[grid.index].r, grid.rows.length - 1) && step === Math.min(cursor[grid.index].s, steps - 1)}
             <div
               class="cell"
-              class:on={same(n, row)}
+              role="gridcell"
+              tabindex={isFocused ? 0 : -1}
+              aria-selected={active}
+              aria-label="Step {step + 1}, {row.label}, {active ? 'on' : 'off'}"
+              class:on={active}
               class:beat={step % 4 === 0}
               class:barline={step % STEPS_PER_BAR === 0}
               data-row={r}
               data-step={step}
+              onfocus={() => (cursor[grid.index] = { r, s: step })}
             ></div>
           {/each}
         {/each}
@@ -289,7 +331,7 @@
   </section>
 {/each}
 
-<p class="muted readout" role="status">{hover || 'Point at a square to see which note it is. A small number beside a note is how many hundredths of a semitone it is off.'}</p>
+<p class="muted readout">{hover || 'Point at a square to see which note it is. A small number beside a note is how many hundredths of a semitone it is off.'}</p>
 
 <div class="bar foot">
   <button type="button" class="small" onclick={() => oncode(`${safeFileName(title, 'tune')}-tune.bas`, songToBasic($state.snapshot(song) as Song, title))}>

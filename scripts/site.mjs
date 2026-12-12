@@ -32,9 +32,21 @@ try {
     headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'site-build', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
   });
   if (response.ok) downloads = pickDownloads(await response.json());
-  else if (response.status !== 404) console.warn(`Could not read the newest release (${response.status}). The page will ask GitHub itself.`);
+  else if (response.status !== 404) {
+    const msg = `Could not read the newest release (${response.status}).`;
+    if (process.env.CI) {
+      console.error(msg);
+      process.exit(1);
+    }
+    console.warn(`${msg} The page will ask GitHub itself.`);
+  }
 } catch (error) {
-  console.warn(`Could not read the newest release (${error.message}). The page will ask GitHub itself.`);
+  const msg = `Could not read the newest release (${error.message}).`;
+  if (process.env.CI) {
+    console.error(msg);
+    process.exit(1);
+  }
+  console.warn(`${msg} The page will ask GitHub itself.`);
 }
 writeFileSync(join(out, 'downloads.json'), JSON.stringify(downloads, null, 2));
 console.log(downloads.version ? `Downloads: version ${downloads.version}, ${Object.keys(downloads.files).length} installers.` : 'Downloads: no release yet.');

@@ -107,16 +107,16 @@ const spaceOf = (result: BuildResult): BankSpace[] => (result.ok ? result.space 
 
 /** How many bytes one part of a game takes. */
 export interface PartSize {
-  part: 'tune' | 'rules';
+  part: 'tune' | 'rules' | 'title' | 'screens';
   bytes: number;
   /** What the person can do about it. */
   advice: string;
 }
 
 /**
- * Finds out how much of a game its tune and its rules take, by building it
- * again without each and seeing how much room comes back. The biggest part
- * comes first. Works for a game that is too big to build.
+ * Finds out how much of a game its tune, title screen, extra screens and rules
+ * take, by building it again without each and seeing how much room comes back.
+ * The biggest part comes first. Works for a game that is too big to build.
  */
 export async function measureParts(project: Project, build: (source: string) => Promise<BuildResult>): Promise<PartSize[]> {
   // An 8K build reports the room in bank 1 even when the game overflows it.
@@ -139,6 +139,26 @@ export async function measureParts(project: Project, build: (source: string) => 
         part: 'tune',
         bytes: without - whole,
         advice: `The tune takes ${count(without - whole)} bytes. On the Music tab, make it shorter or untick "Play this tune in my game".`,
+      });
+    }
+  }
+  if (project.title?.enabled) {
+    const without = await freeFor({ ...project, title: { ...project.title, enabled: false } });
+    if (without !== null && without > whole) {
+      parts.push({
+        part: 'title',
+        bytes: without - whole,
+        advice: `The title screen takes ${count(without - whole)} bytes. On the Title tab, remove a menu choice or switch the title screen off.`,
+      });
+    }
+  }
+  if (project.moreScreens.length) {
+    const without = await freeFor({ ...project, moreScreens: [] });
+    if (without !== null && without > whole) {
+      parts.push({
+        part: 'screens',
+        bytes: without - whole,
+        advice: `The ${project.moreScreens.length === 1 ? 'extra screen takes' : `${project.moreScreens.length} extra screens take`} ${count(without - whole)} bytes. Remove a screen on the Screen tab.`,
       });
     }
   }

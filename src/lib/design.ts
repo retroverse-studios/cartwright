@@ -9,7 +9,9 @@ import { positionForCell, spawnPoints, spriteHeight, spriteHitsWall, X_MAX, Y_MA
 import { colorValue } from './palette';
 import {
   ACTION_TYPES,
+  BEHAVIORS,
   MAX_LIVES,
+  PACES,
   PLAYFIELD_HEIGHT,
   PLAYFIELD_WIDTH,
   SCORE_STEPS,
@@ -19,9 +21,11 @@ import {
   TRIGGER_TYPES,
   EDGES,
   SCORE_TARGETS,
+  changeDetail,
   type Edge,
   defaultProject,
   newId,
+  usesGoal,
   type Action,
   type ActionType,
   type Behavior,
@@ -75,9 +79,6 @@ export interface GameDesign {
     then: { do: ActionType; points: number; sound: SoundName }[];
   }[];
 }
-
-const BEHAVIORS: Behavior[] = ['still', 'chase', 'patrol-h', 'patrol-v'];
-const PACES: Pace[] = ['slow', 'medium', 'fast'];
 
 // JSON Schema for the design. It uses only what strict structured outputs
 // accept (no number ranges or string lengths); designToProject enforces those.
@@ -168,7 +169,9 @@ export const DESIGN_SCHEMA = {
 const toColor = (value: number): DesignColor => ({ hue: (value >> 4) & 0x0f, brightness: (value >> 1) & 0x07 });
 const toPicture = (rows: boolean[][]) => rows.map((row) => row.map((on) => (on ? 'X' : '.')).join(''));
 
-export function projectToDesign(project: Project): GameDesign {
+export function projectToDesign(input: Project): GameDesign {
+  // The AI design format always uses the 11-row standard grid; regrid fine projects cleanly.
+  const project = input.detail === 'standard' ? input : changeDetail(input, 'standard');
   const sprite = (who: Project['player'] | Project['enemy']): DesignSprite => {
     const height = spriteHeight(who.sprite.rows);
     const cell = cellForPosition(who.startX, who.startY, height);
@@ -228,7 +231,7 @@ function fromPicture(v: unknown, width: number, height: number): boolean[][] {
   const rows = Array.isArray(v) ? v : [];
   return Array.from({ length: height }, (_, r) => {
     const line = typeof rows[r] === 'string' ? (rows[r] as string) : '';
-    return Array.from({ length: width }, (_, c) => 'X#1'.includes(line[c] ?? '.') && line[c] !== undefined);
+    return Array.from({ length: width }, (_, c) => 'Xx#1'.includes(line[c] ?? '.') && line[c] !== undefined);
   });
 }
 
@@ -255,9 +258,9 @@ export function designToProject(raw: unknown): DesignResult {
 
   const backgroundColor = fromColor(d.backgroundColor, base.backgroundColor);
   /** Keeps things visible against the background. */
-  const visible = (value: number, what: string): number => {
+  const visible = (value: number, what: string, report = true): number => {
     if (distinct(value, backgroundColor)) return value;
-    notes.push(`The ${what} was the same colour as the background, so its brightness was changed.`);
+    if (report) notes.push(`The ${what} was the same colour as the background, so its brightness was changed.`);
     const brightness = (backgroundColor >> 1) & 7;
     return (value & 0xf0) | ((brightness >= 4 ? brightness - 4 : brightness + 4) << 1);
   };
@@ -266,85 +269,6 @@ export function designToProject(raw: unknown): DesignResult {
     ? fromPicture(d.playfield, PLAYFIELD_WIDTH, PLAYFIELD_HEIGHT)
     : base.playfield;
   const solidWalls = typeof d.solidWalls === 'boolean' ? d.solidWalls : true;
-
-  const sprite = (v: unknown, fallback: Project['player']['sprite'], what: string) => {
-    const s: Loose = isObject(v) ? v : {};
-    let rows = fromPicture(s.picture, SPRITE_WIDTH, SPRITE_MAX_HEIGHT);
-    if (!rows.some((row) => row.some(Boolean))) {
-      notes.push(`The ${what} had no picture, so a starter picture was used.`);
-      rows = fromPicture(
-        fallback.rows.map((row) => row.map((on) => (on ? 'X' : '.')).join('')),
-        SPRITE_WIDTH,
-        SPRITE_MAX_HEIGHT,
-      );
-    }
-    const height = spriteHeight(rows);
-    const want = positionForCell(
-      clamp(int(s.startColumn, 4), 0, PLAYFIELD_WIDTH - 2),
-      clamp(int(s.startRow, 5), 0, PLAYFIELD_HEIGHT - 1),
-      height,
-    );
-    return {
-      rows,
-      height,
-      color: visible(fromColor(s.color, fallback.color), what),
-      x: clamp(want.x, 1, X_MAX),
-      y: clamp(want.y, height, Y_MAX),
-    };
-  };
-
-  /** The free place nearest to (x, y), or the same place if it is already free. */
-  const clearOfWalls = (x: number, y: number, height: number, what: string) => {
-    if (!solidWalls || !spriteHitsWall(playfield, x, y, height)) return { x, y };
-    let best = { x, y };
-    let bestDistance = Infinity;
-    for (let yy = height; yy <= Y_MAX; yy += 2) {
-      for (let xx = 17; xx <= 17 + (PLAYFIELD_WIDTH - 2) * 4; xx += 2) {
-        if (spriteHitsWall(playfield, xx, yy, height)) continue;
-        const distance = (xx - x) ** 2 + (yy - y) ** 2;
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          best = { x: xx, y: yy };
-        }
-      }
-    }
-    if (bestDistance === Infinity) {
-      notes.push(`There is no room for the ${what} between the walls.`);
-      return { x, y };
-    }
-    notes.push(`The ${what} started inside a wall, so it was moved to the nearest free place.`);
-    return best;
-  };
-
-  const p = sprite(d.player, base.player.sprite, 'player');
-  const playerAt = clearOfWalls(p.x, p.y, p.height, 'player');
-
-  const second: Loose = isObject(d.second) ? d.second : {};
-  const e = sprite(d.second, base.enemy.sprite, 'second sprite');
-  let enemyAt = clearOfWalls(e.x, e.y, e.height, 'second sprite');
-  const g: Loose = isObject(d.goal) ? d.goal : {};
-  const goalWant = positionForCell(
-    clamp(int(g.column, 28), 0, PLAYFIELD_WIDTH - 1),
-    clamp(int(g.row, 4), 0, PLAYFIELD_HEIGHT - 1),
-    GOAL_HEIGHT,
-  );
-  const goalAt = clearOfWalls(clamp(goalWant.x, 1, X_MAX), clamp(goalWant.y, GOAL_HEIGHT, Y_MAX), GOAL_HEIGHT, 'goal');
-  const enabled = typeof second.inGame === 'boolean' ? second.inGame : true;
-  const overlaps =
-    Math.abs(enemyAt.x - playerAt.x) < SPRITE_WIDTH + 4 &&
-    enemyAt.y - e.height < playerAt.y + 4 &&
-    playerAt.y - p.height < enemyAt.y + 4;
-  if (enabled && overlaps) {
-    // Starting on top of each other would set off "touch" rules straight away.
-    const places = spawnPoints(solidWalls ? playfield : [], e.height, enemyAt);
-    const far = places.reduce((a, b) =>
-      (b.x - playerAt.x) ** 2 + (b.y - playerAt.y) ** 2 > (a.x - playerAt.x) ** 2 + (a.y - playerAt.y) ** 2 ? b : a,
-    );
-    enemyAt = far;
-    notes.push('The two sprites started on top of each other, so the second one was moved away.');
-  }
-
-  let lives = clamp(int(d.lives, 0), 0, MAX_LIVES);
 
   const rules: Rule[] = [];
   let dropped = 0;
@@ -367,7 +291,10 @@ export function designToProject(raw: unknown): DesignResult {
         sound: oneOf(a.sound, SOUND_NAMES, 'beep'),
       });
     }
-    if (then.length === 0) continue;
+    if (then.length === 0) {
+      if (!Array.isArray(r.then) || r.then.length === 0) dropped++;
+      continue;
+    }
     rules.push({
       id: newId(),
       when: {
@@ -382,6 +309,88 @@ export function designToProject(raw: unknown): DesignResult {
   }
   if (dropped) notes.push(`${dropped} rule ${dropped === 1 ? 'step was' : 'steps were'} left out because Cartwright has no such rule yet.`);
   if (Array.isArray(d.rules) && d.rules.length > 8) notes.push('Only the first 8 rules were kept.');
+
+  const sprite = (v: unknown, fallback: Project['player']['sprite'], what: string, active = true) => {
+    const s: Loose = isObject(v) ? v : {};
+    let rows = fromPicture(s.picture, SPRITE_WIDTH, SPRITE_MAX_HEIGHT);
+    if (!rows.some((row) => row.some(Boolean))) {
+      if (active) notes.push(`The ${what} had no picture, so a starter picture was used.`);
+      rows = fromPicture(
+        fallback.rows.map((row) => row.map((on) => (on ? 'X' : '.')).join('')),
+        SPRITE_WIDTH,
+        SPRITE_MAX_HEIGHT,
+      );
+    }
+    const height = spriteHeight(rows);
+    const want = positionForCell(
+      clamp(int(s.startColumn, 4), 0, PLAYFIELD_WIDTH - 2),
+      clamp(int(s.startRow, 5), 0, PLAYFIELD_HEIGHT - 1),
+      height,
+    );
+    return {
+      rows,
+      height,
+      color: visible(fromColor(s.color, fallback.color), what, active),
+      x: clamp(want.x, 1, X_MAX),
+      y: clamp(want.y, height, Y_MAX),
+    };
+  };
+
+  /** The free place nearest to (x, y), or the same place if it is already free. */
+  const clearOfWalls = (x: number, y: number, height: number, what: string, report = true, maxCol = PLAYFIELD_WIDTH - 2) => {
+    if (!solidWalls || !spriteHitsWall(playfield, x, y, height)) return { x, y };
+    let best = { x, y };
+    let bestDistance = Infinity;
+    for (let yy = height; yy <= Y_MAX; yy += 2) {
+      for (let xx = 17; xx <= 17 + maxCol * 4; xx += 2) {
+        if (spriteHitsWall(playfield, xx, yy, height)) continue;
+        const distance = (xx - x) ** 2 + (yy - y) ** 2;
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = { x: xx, y: yy };
+        }
+      }
+    }
+    if (bestDistance === Infinity) {
+      if (report) notes.push(`There is no room for the ${what} between the walls.`);
+      return { x, y };
+    }
+    if (report) notes.push(`The ${what} started inside a wall, so it was moved to the nearest free place.`);
+    return best;
+  };
+
+  const p = sprite(d.player, base.player.sprite, 'player');
+  const playerAt = clearOfWalls(p.x, p.y, p.height, 'player');
+
+  const second: Loose = isObject(d.second) ? d.second : {};
+  const enabled = typeof second.inGame === 'boolean' ? second.inGame : true;
+  const e = sprite(d.second, base.enemy.sprite, 'second sprite', enabled);
+  let enemyAt = clearOfWalls(e.x, e.y, e.height, 'second sprite', enabled);
+  const g: Loose = isObject(d.goal) ? d.goal : {};
+  const goalWant = positionForCell(
+    clamp(int(g.column, 28), 0, PLAYFIELD_WIDTH - 1),
+    clamp(int(g.row, 4), 0, PLAYFIELD_HEIGHT - 1),
+    GOAL_HEIGHT,
+  );
+  const goalUsed = usesGoal({ rules });
+  const goalAt = clearOfWalls(clamp(goalWant.x, 1, X_MAX), clamp(goalWant.y, GOAL_HEIGHT, Y_MAX), GOAL_HEIGHT, 'goal', goalUsed, PLAYFIELD_WIDTH - 1);
+  const overlaps =
+    Math.abs(enemyAt.x - playerAt.x) < SPRITE_WIDTH + 4 &&
+    enemyAt.y - e.height < playerAt.y + 4 &&
+    playerAt.y - p.height < enemyAt.y + 4;
+  if (enabled && overlaps) {
+    // Starting on top of each other would set off "touch" rules straight away.
+    const places = spawnPoints(solidWalls ? playfield : [], e.height, enemyAt);
+    const far = places.reduce((a, b) =>
+      (b.x - playerAt.x) ** 2 + (b.y - playerAt.y) ** 2 > (a.x - playerAt.x) ** 2 + (a.y - playerAt.y) ** 2 ? b : a,
+    );
+    if (far.x !== enemyAt.x || far.y !== enemyAt.y) {
+      enemyAt = far;
+      notes.push('The two sprites started on top of each other, so the second one was moved away.');
+    }
+  }
+
+  let lives = clamp(int(d.lives, 0), 0, MAX_LIVES);
 
   if (lives > 0 && !rules.some((rule) => rule.then.some((a) => a.type === 'lose-life'))) {
     lives = 0;

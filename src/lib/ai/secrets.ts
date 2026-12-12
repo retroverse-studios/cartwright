@@ -25,6 +25,8 @@ const slot = (name: KeyName) => `cartwright.ai.key.${name}`;
 /** The keys, held in memory once read so the rest of the app can ask for them at once. */
 const keys: Record<KeyName, string> = { anthropic: '', openai: '' };
 let remember = false;
+/** Per-key write queue so rapid keychain IPC calls never overtake each other. */
+const writeQueue: Record<KeyName, Promise<void>> = { anthropic: Promise.resolve(), openai: Promise.resolve() };
 
 export function getKey(name: KeyName): string {
   return keys[name];
@@ -52,6 +54,30 @@ function storage(): { local: Storage | null; session: Storage | null } {
   }
 }
 
+function safeGet(store: Storage | null, key: string): string | null {
+  try {
+    return store?.getItem(key) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSet(store: Storage | null, key: string, value: string): void {
+  try {
+    store?.setItem(key, value);
+  } catch {
+    // Storage full or unavailable; key remains in memory for this session.
+  }
+}
+
+function safeRemove(store: Storage | null, key: string): void {
+  try {
+    store?.removeItem(key);
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
 /**
  * Reads the keys once, at start-up. Keys an older Cartwright saved inside the
  * settings are moved to their new place, so nothing has to be typed again.
@@ -69,31 +95,44 @@ export async function loadKeys(older: Partial<Record<KeyName, string>> = {}): Pr
     }
     return;
   }
-  remember = local?.getItem(REMEMBER) === '1';
+  const initialRemember = safeGet(local, REMEMBER) === '1';
+  remember = initialRemember;
+  const toMigrate: [KeyName, string][] = [];
   for (const name of KEY_NAMES) {
-    keys[name] = (remember ? local?.getItem(slot(name)) : session?.getItem(slot(name))) ?? '';
-    if (!keys[name] && older[name]) {
-      // An older version kept the key in the browser's storage already, so
-      // carry on remembering it until the person says otherwise.
-      remember = true;
-      local?.setItem(REMEMBER, '1');
-      await setKey(name, older[name]!);
-    }
+    keys[name] = safeGet(initialRemember ? local : session, slot(name)) ?? '';
+    if (!keys[name] && older[name]) toMigrate.push([name, older[name]!]);
+  }
+  if (toMigrate.length > 0) {
+    // An older version kept the key in the browser's storage already, so
+    // carry on remembering it until the person says otherwise.
+    remember = true;
+    safeSet(local, REMEMBER, '1');
+    for (const [name, value] of toMigrate) await setKey(name, value);
   }
 }
 
-/** Keeps a key, or forgets it when `value` is empty. */
-export async function setKey(name: KeyName, value: string): Promise<void> {
+/** Keeps a key, or forgets it when `value` is empty. Serialised per key. */
+export function setKey(name: KeyName, value: string): Promise<void> {
   const trimmed = value.trim();
   keys[name] = trimmed;
   if (inDesktopApp()) {
-    await invoke(trimmed ? 'secret_set' : 'secret_delete', trimmed ? { name, value: trimmed } : { name });
-    return;
+    const next = writeQueue[name].catch(() => {}).then(async () => {
+      // Only write the latest value in case a newer edit arrived while queued.
+      const current = keys[name];
+      await invoke(current ? 'secret_set' : 'secret_delete', current ? { name, value: current } : { name });
+    });
+    writeQueue[name] = next;
+    return next;
   }
   const { local, session } = storage();
-  const where = remember ? local : session;
-  if (trimmed) where?.setItem(slot(name), trimmed);
-  else where?.removeItem(slot(name));
+  if (trimmed) {
+    safeSet(remember ? local : session, slot(name), trimmed);
+    safeRemove(remember ? session : local, slot(name));
+  } else {
+    safeRemove(local, slot(name));
+    safeRemove(session, slot(name));
+  }
+  return Promise.resolve();
 }
 
 /** Browser only: keep the keys after the tab closes, or move them back to this tab only. */
@@ -101,13 +140,13 @@ export function setRemember(on: boolean): void {
   if (inDesktopApp()) return;
   const { local, session } = storage();
   remember = on;
-  if (on) local?.setItem(REMEMBER, '1');
-  else local?.removeItem(REMEMBER);
+  if (on) safeSet(local, REMEMBER, '1');
+  else safeRemove(local, REMEMBER);
   for (const name of KEY_NAMES) {
     const value = keys[name];
-    local?.removeItem(slot(name));
-    session?.removeItem(slot(name));
-    if (value) (on ? local : session)?.setItem(slot(name), value);
+    safeRemove(local, slot(name));
+    safeRemove(session, slot(name));
+    if (value) safeSet(on ? local : session, slot(name), value);
   }
 }
 
@@ -115,8 +154,10 @@ export function setRemember(on: boolean): void {
 export async function forgetKeys(): Promise<void> {
   for (const name of KEY_NAMES) await setKey(name, '');
   const { local, session } = storage();
+  remember = false;
+  safeRemove(local, REMEMBER);
   for (const name of KEY_NAMES) {
-    local?.removeItem(slot(name));
-    session?.removeItem(slot(name));
+    safeRemove(local, slot(name));
+    safeRemove(session, slot(name));
   }
 }

@@ -103,7 +103,17 @@ export function lookUp(address: number, writing: boolean): Symbol {
   if (address & 0x1000) return { name: '', where: 'rom' };
   if (address & 0x0080) {
     if (address & 0x0200) {
-      const riot = RIOT[0x280 | (address & 0x17)] ?? RIOT[0x280 | (address & 0x07)];
+      let riot: Register | undefined;
+      if ((address & 0x04) === 0) {
+        // I/O ports: SWCHA, SWACNT, SWCHB, SWBCNT
+        riot = RIOT[0x280 | (address & 0x03)];
+      } else if (!writing) {
+        // Reading the timer / timer flag (A2=1; A0 selects INTIM vs TIMINT)
+        riot = RIOT[0x284 | (address & 0x01)];
+      } else if (address & 0x10) {
+        // Writing timer intervals (A2=1, A4=1): TIM1T, TIM8T, TIM64T, T1024T
+        riot = RIOT[0x294 | (address & 0x03)];
+      }
       return riot ? { ...riot, where: 'riot' } : { name: `$${hex(address, 4)}`, where: 'riot' };
     }
     return { name: `ram_${hex(0x80 | (address & 0x7f), 2)}`, where: 'ram' };

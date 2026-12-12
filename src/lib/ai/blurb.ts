@@ -26,7 +26,7 @@ DESCRIPTION:
 
 export function parseBlurb(text: string): Blurb {
   const tagline = text.match(/TAGLINE:\s*(.+)/i)?.[1]?.trim() ?? '';
-  const description = text.split(/DESCRIPTION:\s*/i)[1]?.trim() ?? '';
+  const description = text.match(/DESCRIPTION:\s*([\s\S]*)/i)?.[1]?.trim() ?? '';
   if (!tagline && !description) throw new AiError('The model did not answer in the expected form. Try again.');
   return { tagline: tagline.replace(/^["']|["']$/g, ''), description };
 }

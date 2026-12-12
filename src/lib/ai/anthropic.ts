@@ -8,7 +8,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { DESIGN_SCHEMA } from '../design';
 import { AiError, type AskOptions } from './types';
 import { systemPrompt, userMessage, type DesignRequest } from './prompt';
-import { ANTHROPIC_URL, isAnthropicItself } from './models';
+import { ANTHROPIC_URL, extractJsonObject, isAnthropicItself, parseBaseUrl } from './models';
 
 /** Where to send a request, with which key, to which model. */
 export interface Connection {
@@ -18,12 +18,13 @@ export interface Connection {
 }
 
 function client(c: Connection, options: AskOptions): Anthropic {
-  const official = isAnthropicItself(c.baseUrl);
+  const baseURL = parseBaseUrl(c.baseUrl, ANTHROPIC_URL);
+  const official = isAnthropicItself(baseURL);
   return new Anthropic({
     apiKey: c.apiKey.trim(),
     // Other services often want the key as a bearer token instead, so they get both.
     ...(official ? {} : { defaultHeaders: { 'x-api-key': c.apiKey.trim(), authorization: `Bearer ${c.apiKey.trim()}` } }),
-    baseURL: (c.baseUrl.trim() || ANTHROPIC_URL).replace(/\/+$/, ''),
+    baseURL,
     dangerouslyAllowBrowser: true,
     fetch: options.fetch,
   });
@@ -65,21 +66,24 @@ const SERVER_SIDE_FALLBACK = ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet
 /** One question, one answer. With a schema, the answer is JSON that matches it. */
 async function ask(c: Connection, system: string, user: string, schema: Record<string, unknown> | null, options: AskOptions, maxTokens = 16000): Promise<string> {
   if (!c.apiKey.trim()) throw new AiError('Add your API key in the AI helper settings first.');
-  if (!c.model.trim()) throw new AiError('Choose a model in the AI helper settings first.');
+  const model = c.model.trim();
+  if (!model) throw new AiError('Choose a model in the AI helper settings first.');
   const official = isAnthropicItself(c.baseUrl);
-  const fallback = official && SERVER_SIDE_FALLBACK.includes(c.model);
+  const fallback = official && SERVER_SIDE_FALLBACK.includes(model);
+  const isTinyPing = maxTokens <= 100;
 
   let response: Anthropic.Beta.BetaMessage;
   try {
     response = await client(c, options).beta.messages.create(
       {
-        model: c.model.trim(),
+        model,
         max_tokens: maxTokens,
         system,
         messages: [{ role: 'user', content: user }],
         // Effort and strict JSON output are Anthropic's own; other services may refuse them.
-        ...(official
-          ? { output_config: { effort: 'medium' as const, ...(schema ? { format: { type: 'json_schema' as const, schema } } : {}) } }
+        // Omit thinking effort on tiny connection tests so tokens aren't spent before text.
+        ...(official && (!isTinyPing || schema)
+          ? { output_config: { ...(!isTinyPing ? { effort: 'medium' as const } : {}), ...(schema ? { format: { type: 'json_schema' as const, schema } } : {}) } }
           : {}),
         ...(fallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
       },
@@ -96,18 +100,11 @@ async function ask(c: Connection, system: string, user: string, schema: Record<s
   return text.text;
 }
 
-/** Models sometimes wrap JSON in a code fence or add a sentence around it. */
-function parseJson(text: string): unknown {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  return JSON.parse(start >= 0 && end > start ? text.slice(start, end + 1) : text);
-}
-
 /** A game design, as JSON matching the design schema. */
 export async function askAnthropic(c: Connection, request: DesignRequest, options: AskOptions = {}): Promise<unknown> {
   const text = await ask(c, systemPrompt(), userMessage(request), DESIGN_SCHEMA as unknown as Record<string, unknown>, options);
   try {
-    return parseJson(text);
+    return extractJsonObject(text);
   } catch {
     throw new AiError('The model sent back something that was not a game description. Try again.');
   }

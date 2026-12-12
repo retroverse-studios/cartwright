@@ -1,18 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the Cartwright window may do: show Save and Open windows, write or read the one file the person picked in them, and fetch and install a newer version of the app when the person agrees.",
+  "description": "What the Cartwright window may do: show a Save window, write the file the person picked in it, and fetch and install a newer version of the app when the person agrees.",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
     "dialog:allow-save",
-    "dialog:allow-open",
     "fs:allow-write-file",
     "fs:allow-write-text-file",
-    "fs:allow-read-file",
-    "fs:allow-read-text-file",
     "updater:default",
     "process:allow-restart"
   ]

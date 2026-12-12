@@ -43,16 +43,40 @@ export async function saveFile(name: string, data: Uint8Array | string, kind: Fi
 /** Asks for a file and returns it, or null if the person cancelled. */
 export function chooseFile(accept: string): Promise<File | null> {
   return new Promise((resolve) => {
+    let done = false;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
-    input.onchange = () => resolve(input.files?.[0] ?? null);
-    input.addEventListener('cancel', () => resolve(null));
+    input.style.display = 'none';
+    const finish = (file: File | null) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('focus', onFocus);
+      input.remove();
+      resolve(file);
+    };
+    const onFocus = () => {
+      // Fallback for older WebKit/WebViews that do not dispatch `cancel`.
+      setTimeout(() => finish(input.files?.[0] ?? null), 300);
+    };
+    input.onchange = () => finish(input.files?.[0] ?? null);
+    input.addEventListener('cancel', () => finish(null));
+    window.addEventListener('focus', onFocus, { once: true });
+    document.body.append(input);
     input.click();
   });
 }
 
+const RESERVED_WIN_NAME = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
 /** A name that is safe as a file name on every system. */
 export function safeFileName(name: string, fallback: string): string {
-  return (name.trim() || fallback).replace(/[^\w.-]+/g, '-');
+  const clean = name
+    .trim()
+    .replace(/[^\w.-]+/g, '-')
+    .replace(/^[.-]+|[.-]+$/g, '')
+    .slice(0, 120)
+    .replace(/[.-]+$/, '');
+  if (!clean) return fallback;
+  return RESERVED_WIN_NAME.test(clean) ? `${clean}-file` : clean;
 }

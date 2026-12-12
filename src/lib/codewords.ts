@@ -92,6 +92,28 @@ const DIRECTIVES = list('directive', {
   ds: 'leaves a gap of so many bytes',
   '.byte': 'puts these numbers into the cartridge as they are, one byte each',
   '.word': 'puts a two-byte number into the cartridge, such as an address',
+  byte: 'puts these numbers into the cartridge as they are, one byte each',
+  word: 'puts a two-byte number into the cartridge, such as an address',
+  dc: 'puts constant bytes or words into the cartridge (dc.b for bytes, dc.w for words)',
+  'dc.b': 'puts these bytes into the cartridge as they are',
+  'dc.w': 'puts these two-byte words into the cartridge',
+  hex: 'puts raw hexadecimal bytes into the cartridge without $ prefixes',
+  incbin: 'copies a binary file straight into the cartridge here',
+  rorg: 'sets the address the 6507 sees this code at, used for bank switching',
+  'seg.u': 'starts an uninitialised section, used for naming RAM variables',
+  set: 'gives a symbol a number that can be changed later during assembly',
+  mac: 'starts a named macro (a reusable block of assembly lines), ended by endm',
+  endm: 'ends a macro started with mac',
+  if: 'assembles the following lines only if the expression is non-zero',
+  ifconst: 'assembles the following lines only if a symbol has been defined',
+  ifnconst: 'assembles the following lines only if a symbol has not been defined',
+  else: 'the alternative branch of an assembler if / ifconst / ifnconst block',
+  endif: 'ends an assembler if / ifconst / ifnconst block',
+  repeat: 'repeats the following lines a fixed number of times, ended by repend',
+  repend: 'ends a repeat block',
+  align: 'pads forward to the next multiple of a boundary (e.g. align 256 avoids page-crossing penalties)',
+  echo: 'prints a message while assembling, such as how many bytes remain',
+  subroutine: 'starts a fresh scope for local labels that begin with a dot',
   CLEAN_START: 'a macro from macro.h that clears memory and both chips when the console is switched on',
   VERTICAL_SYNC: 'a macro from macro.h that sends the signal starting a new picture',
   SLEEP: 'a macro from macro.h that waits an exact number of cycles',
@@ -125,6 +147,7 @@ const COMMANDS = list('command', {
   collision: 'true when two things overlapped on the last frame, such as collision(player0,playfield)',
   rand: 'a random number from 0 to 255',
   on: 'jumps to one of several labels, picked by a number: on x goto a b c',
+  bank: 'starts the next 4K bank in an 8K, 16K or 32K cartridge (e.g. bank 2)',
 });
 
 const NAMES = list('name', {
@@ -157,6 +180,11 @@ const NAMES = list('name', {
   switchselect: 'true while the Select switch on the console is held',
   switchbw: 'true when the console is set to black and white',
   temp1: 'a spare variable. Its value does not survive drawscreen',
+  temp2: 'a spare variable. Its value does not survive drawscreen',
+  temp3: 'a spare variable. Its value does not survive drawscreen',
+  temp4: 'a spare variable. Its value does not survive drawscreen',
+  temp5: 'a spare variable. Its value does not survive drawscreen',
+  temp6: 'a spare variable. Its value does not survive drawscreen',
   pfscore1: 'the bar to the left of the score, as 8 bits',
   pfscore2: 'the bar to the right of the score, as 8 bits',
   pfscorecolor: 'the colour of the bars beside the score',
@@ -170,7 +198,12 @@ for (const entry of [...REGISTERS, ...INSTRUCTIONS, ...DIRECTIVES]) TABLE.asm.se
 export function lookUpWord(word: string, language: Language): WordHelp | undefined {
   const table = TABLE[language];
   const key = word.toLowerCase();
-  return table.get(key) ?? table.get(`${key}:`);
+  const found = table.get(key) ?? table.get(`${key}:`);
+  if (found) return found;
+  if (language === 'bas' && /^var([0-9]|[1-3][0-9]|4[0-7])$/.test(key)) {
+    return { word: key, kind: 'name', about: 'one of the 48 extra variables (var0 to var47) on a Superchip cartridge (8kSC)' };
+  }
+  return undefined;
 }
 
 /** Every word with a note, for the editor's suggestions. */

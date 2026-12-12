@@ -1,6 +1,6 @@
 [package]
 name = "cartwright"
-version = "0.1.0"
+version = "0.2.0"
 description = "Make Atari 2600 games: draw and set rules, or write batari Basic and assembly."
 authors = ["Michael Borck"]
 license = "GPL-3.0-only"
@@ -25,7 +25,14 @@ tauri-plugin-fs = "2"
 # Checking for a newer version, installing it, and restarting afterwards.
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
-# The AI keys go in the computer's keychain. On Linux the secret service is
-# reached over D-Bus; "vendored" builds that library in, so the build
-# machine does not need it installed.
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "vendored", "crypto-rust"] }
+# The AI keys go in the computer's keychain.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+# On Linux the secret service is reached over D-Bus; "vendored" builds that
+# library in, so the build machine does not need it installed.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "vendored", "crypto-rust"] }

@@ -41,6 +41,13 @@ export class EmulatorCore {
     await this.stellerator.stop();
   }
 
+  /** Stops emulation and detaches the canvas / listeners when unmounting. */
+  async dispose(): Promise<void> {
+    await this.stellerator.stop();
+    const s = this.stellerator as unknown as { releaseCanvas?: () => void };
+    s.releaseCanvas?.();
+  }
+
   async reset(): Promise<void> {
     await this.stellerator.reset();
   }

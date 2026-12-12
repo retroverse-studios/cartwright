@@ -491,7 +491,7 @@
           <p class="sub" style="margin: 0 auto 24px">It opens with a small game already made. Change the ghost, move a wall, and press Play.</p>
           <div class="cta">
             <a class="button primary" href="./app/">Use it in your browser</a>
-            <a class="button" href="#get">Get the desktop app</a>
+            <a id="closing-download" class="button" href="#get">Get the desktop app</a>
           </div>
         </div>
       </main>
@@ -550,6 +550,8 @@
       const note = document.getElementById('get-note');
       const hero = document.getElementById('hero-download');
       const heroAll = document.getElementById('hero-all');
+      const closingDownload = document.getElementById('closing-download');
+      const safeReleaseUrl = (url) => typeof url === 'string' && url.startsWith('https://github.com/');
 
       const [downloads, arch] = await Promise.all([newest(), processor()]);
       const mine = detectPlatform(navigator, arch);
@@ -557,10 +559,11 @@
       if (!downloads.version) {
         note.textContent = 'Desktop apps for macOS, Windows and Linux are on the way. The browser version does everything they will.';
         heroAll.hidden = true;
+        if (closingDownload) closingDownload.hidden = true;
       } else {
         for (const platform of PLATFORMS) {
           const file = downloads.files[platform.id];
-          if (!file) continue;
+          if (!file || !safeReleaseUrl(file.url)) continue;
           const card = document.createElement('a');
           card.className = 'get';
           card.href = file.url;
@@ -589,7 +592,7 @@
         note.textContent = parts.join(' ');
 
         const file = mine && downloads.files[mine];
-        if (file) {
+        if (file && safeReleaseUrl(file.url)) {
           hero.textContent = `Download for ${NAMES[mine]}`;
           hero.href = file.url;
           hero.setAttribute('download', '');

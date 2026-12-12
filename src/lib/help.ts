@@ -343,6 +343,15 @@ export const MEMORY_BYTES = {
   fireRules: 1,
   timerRules: 1,
   eachTimerRule: 1,
+  eachScoreRule: 1,
+  wallRules: 2,
+  eachEdgeRule: 1,
+  flash: 1,
+  placeRules: 1,
+  manyScreens: 2,
+  shoot: 2,
+  enemyShoot: 1,
+  changesPace: 1,
   lives: 1,
   sound: 1,
   gameOver: 2,
@@ -380,7 +389,7 @@ export const WORDS: Word[] = [
   {
     term: 'Ball',
     meaning:
-      'A small square the console can draw as well as the sprites. Cartwright does not use it yet.',
+      'A small square the console can draw in the walls\' colour as well as the sprites. Cartwright uses it for the goal.',
   },
   {
     term: 'Bank',
@@ -449,7 +458,7 @@ export const WORDS: Word[] = [
   {
     term: 'Missile',
     meaning:
-      'A thin line the console can draw, one for each sprite, used for shots. Cartwright does not offer shooting yet.',
+      'A thin line the console can draw, one for each sprite, used for shots. Cartwright uses them for player and second-sprite shooting.',
   },
   {
     term: 'NTSC and PAL',

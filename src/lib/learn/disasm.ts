@@ -23,6 +23,11 @@ const OPERATIONS = [
 const INVALID = 71;
 const enum Mode { implied, immediate, zeroPage, absolute, indirect, relative, zeroPageX, absoluteX, indexedIndirectX, zeroPageY, absoluteY, indirectIndexedY }
 
+// Sanity-check that 6502.ts's opcode numbering still matches OPERATIONS above.
+if (OPERATIONS[Instruction.opcodes[0x78]?.operation] !== 'SEI' || OPERATIONS[Instruction.opcodes[0xea]?.operation] !== 'NOP') {
+  throw new Error('6502.ts instruction table does not match Cartwright disassembler.');
+}
+
 const BRANCHES = new Set(['BCC', 'BCS', 'BEQ', 'BMI', 'BNE', 'BPL', 'BVC', 'BVS']);
 /** Instructions that change what is stored at their operand. */
 const WRITERS = new Set(['STA', 'STX', 'STY', 'SAX', 'ASL', 'LSR', 'ROL', 'ROR', 'INC', 'DEC', 'DCP', 'ISC', 'SLO', 'RLA', 'RRA']);
@@ -62,10 +67,12 @@ function disassembleBank(bank: Uint8Array, bankIndex: number, bankCount: number,
 
   // ---- Follow the program ----
   const todo: number[] = [];
+  const requested: { offset: number; kind: 'Start' | 'Break' | 'Sub' | 'L' }[] = [];
   const enter = (address: number, kind: 'Start' | 'Break' | 'Sub' | 'L') => {
     if (!(address & 0x1000)) return; // not in the cartridge
     const offset = offsetOf(address);
-    label(offset, kind);
+    if (offset >= size - 6) return; // never enter the hardware vector table
+    requested.push({ offset, kind });
     todo.push(offset);
   };
   enter(word(size - 4), 'Start');
@@ -100,6 +107,12 @@ function disassembleBank(bank: Uint8Array, bankIndex: number, bankCount: number,
       if (name === 'RTS' || name === 'RTI' || name === 'BRK') break;
       offset += length;
     }
+  }
+
+  // Only emit labels on instruction starts or data bytes (never mid-instruction BIT-skip targets,
+  // which would otherwise produce dangling references with no matching label in the listing).
+  for (const r of requested) {
+    if (isCode[r.offset] !== 2) label(r.offset, r.kind);
   }
 
   // ---- Write it out ----
@@ -194,6 +207,7 @@ function disassembleBank(bank: Uint8Array, bankIndex: number, bankCount: number,
       lines.push({
         kind: 'note',
         address,
+        label: labels.get(offset),
         text: `; ${run} bytes of $${hex(bank[offset], 2)}`,
         comment: 'unused space',
         size: run,

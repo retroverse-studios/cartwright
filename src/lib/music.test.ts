@@ -219,4 +219,18 @@ describe('a game that plays the tune', () => {
     const { timing } = await play(generate(project).source, 'bas', 10);
     expect(timing).toMatchObject({ steady: true });
   });
+
+  it('plays volume 1 fading notes in batari Basic instead of silencing them immediately', async () => {
+    const s = scale(true);
+    s.channels[0].volume = 1;
+    s.channels[0].fade = true;
+    const { sound } = await play(songToBasic(s), 'bas', 60);
+    expect(sound.some((w) => w.register === 'AUDV1' && w.value === 1)).toBe(true);
+  });
+
+  it('sanitizes newlines in assembly titles so DASM assembly never breaks', () => {
+    const asm = songToAssembly(scale(true), 'Line 1\nlda #0\nLine 3');
+    expect(asm.split('\n')[0]).toBe('; Line 1 lda #0 Line 3');
+    expect(build(asm, 'asm').ok).toBe(true);
+  });
 });

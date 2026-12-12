@@ -4,7 +4,7 @@
   // in plain words when the pointer rests on a word Cartwright knows.
   import { onMount } from 'svelte';
   import { basicSetup } from 'codemirror';
-  import { EditorState } from '@codemirror/state';
+  import { Compartment, EditorState } from '@codemirror/state';
   import { EditorView, hoverTooltip, keymap } from '@codemirror/view';
   import { indentWithTab } from '@codemirror/commands';
   import { HighlightStyle, StreamLanguage, syntaxHighlighting, type StreamParser } from '@codemirror/language';
@@ -157,25 +157,72 @@
   const suggestions = (lang: Language) =>
     completeFromList(wordsFor(lang).map((w) => ({ label: w.word.replace(/:$/, ''), detail: KIND_LABEL[w.kind], info: w.about })));
 
+  const languageCompartment = new Compartment();
+  let lastEmitted = value;
+  // Allow Escape followed by Tab/Shift+Tab to leave the editor (avoids WCAG 2.1.2 keyboard trap).
+  let tabEscaped = false;
+  const tabKeymap = keymap.of([
+    {
+      key: 'Escape',
+      run() {
+        tabEscaped = true;
+        return false;
+      },
+    },
+    {
+      key: 'Tab',
+      run(target) {
+        if (tabEscaped) {
+          tabEscaped = false;
+          return false;
+        }
+        return indentWithTab.run!(target);
+      },
+      shift(target) {
+        if (tabEscaped) {
+          tabEscaped = false;
+          return false;
+        }
+        return indentWithTab.shift!(target);
+      },
+    },
+  ]);
+
+  function languageExtensions(langName: Language) {
+    const lang = StreamLanguage.define(langName === 'asm' ? assembly : basic);
+    return [lang, lang.data.of({ autocomplete: suggestions(langName) }), notes(langName)];
+  }
+
   onMount(() => {
-    const lang = StreamLanguage.define(language === 'asm' ? assembly : basic);
+    lastEmitted = value;
     view = new EditorView({
       parent: holder,
       state: EditorState.create({
         doc: value,
         extensions: [
           basicSetup,
-          keymap.of([indentWithTab]),
-          lang,
-          lang.data.of({ autocomplete: suggestions(language) }),
+          tabKeymap,
+          EditorView.contentAttributes.of({ 'aria-label': 'Program editor. Press Escape then Tab to move focus out.' }),
+          EditorView.domEventHandlers({
+            keydown(e) {
+              if (e.key !== 'Escape' && e.key !== 'Tab' && e.key !== 'Shift') tabEscaped = false;
+            },
+            blur() {
+              tabEscaped = false;
+            },
+          }),
+          languageCompartment.of(languageExtensions(language)),
           syntaxHighlighting(colours),
-          notes(language),
           lintGutter(),
           look,
           // Assembly is laid out with tabs; batari Basic with spaces.
           EditorState.tabSize.of(8),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) value = update.state.doc.toString();
+            if (update.docChanged) {
+              const next = update.state.doc.toString();
+              lastEmitted = next;
+              value = next;
+            }
           }),
         ],
       }),
@@ -186,10 +233,19 @@
     };
   });
 
+  // Switch highlighting/tooltips in place if the file extension changes, keeping undo history.
+  $effect(() => {
+    const langName = language;
+    if (view) {
+      view.dispatch({ effects: languageCompartment.reconfigure(languageExtensions(langName)) });
+    }
+  });
+
   // The program was replaced from outside, for example by opening a file.
   $effect(() => {
     const wanted = value;
-    if (view && wanted !== view.state.doc.toString()) {
+    if (view && wanted !== lastEmitted && wanted !== view.state.doc.toString()) {
+      lastEmitted = wanted;
       view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: wanted } });
     }
   });

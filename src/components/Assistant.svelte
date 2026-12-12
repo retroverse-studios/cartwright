@@ -1,26 +1,33 @@
 <script lang="ts">
   // The AI helper. How much it may do is the level: off, a tutor that only
   // explains, suggestions you accept or not, or building games outright.
-  import { AiError, allows, designGame, isReady, loadSettings, modelName, saveSettings, type AiLevel } from '../lib/ai';
+  import { onDestroy } from 'svelte';
+  import { AiError, designGame, isReady, modelName, type AiLevel } from '../lib/ai';
   import { askTutor } from '../lib/ai/tutor';
   import { describeChanges } from '../lib/changes';
-  import { forgetKeys, keyPlace, setRemember, type KeyPlace } from '../lib/ai/secrets';
+  import { generate } from '../lib/codegen';
   import { findModels as askForModels, testConnection } from '../lib/ai';
   import { ANTHROPIC_MODELS, ANTHROPIC_PRESETS, isAnthropicItself } from '../lib/ai/models';
   import { OPENAI_PRESETS } from '../lib/ai/openai-compatible';
   import { addSource, changeDetail, type Project } from '../lib/project';
+  import { aiStore } from '../lib/stores/ai.svelte';
 
   interface Props {
     project: Project;
   }
   let { project = $bindable() }: Props = $props();
 
-  let settings = $state(loadSettings());
-  $effect(() => saveSettings($state.snapshot(settings)));
-  const ready = $derived(isReady(settings));
+  const settings = aiStore.settings;
+  const keyError = $derived(aiStore.keyError);
+  $effect(() => {
+    // Track settings fields; debounce persistence in the shared store.
+    void $state.snapshot(settings);
+    aiStore.scheduleSave();
+  });
+  const ready = $derived(aiStore.ready);
   // Open the settings the first time; after that it only moves when the person moves it
   // (it must not snap shut while they are still typing a key).
-  let settingsOpen = $state(loadSettings().level !== 'off' && !isReady(loadSettings()));
+  let settingsOpen = $state(settings.level !== 'off' && !isReady(settings));
 
   const LEVELS: { id: AiLevel; name: string; what: string }[] = [
     { id: 'off', name: 'Off', what: 'No AI anywhere in Cartwright. Nothing is sent.' },
@@ -39,15 +46,12 @@
     proposal = null;
     tutorAnswer = '';
   }
-  let place = $state<KeyPlace>(keyPlace());
+  const place = $derived(aiStore.place);
   function toggleRemember(on: boolean) {
-    setRemember(on);
-    place = keyPlace();
+    aiStore.toggleRemember(on);
   }
   async function forget() {
-    await forgetKeys();
-    settings.anthropicKey = '';
-    settings.openaiKey = '';
+    await aiStore.forget();
   }
 
   let idea = $state('');
@@ -58,6 +62,16 @@
   let result = $state<{ explanation: string; notes: string[] } | null>(null);
   let previous = $state<Project | null>(null);
   let controller: AbortController | null = null;
+  let modelsController: AbortController | null = null;
+  let testController: AbortController | null = null;
+  let activeClock: ReturnType<typeof setInterval> | null = null;
+
+  onDestroy(() => {
+    controller?.abort();
+    modelsController?.abort();
+    testController?.abort();
+    if (activeClock) clearInterval(activeClock);
+  });
   /** At the Suggest level: the design waiting for a yes or no. */
   let proposal = $state<{ project: Project; explanation: string; notes: string[]; changes: string[]; change: boolean } | null>(null);
   let question = $state('');
@@ -69,6 +83,8 @@
     busy = true;
     seconds = 0;
     const clock = setInterval(() => seconds++, 1000);
+    activeClock = clock;
+    controller?.abort();
     controller = new AbortController();
     try {
       await job(controller.signal);
@@ -76,6 +92,7 @@
       if ((e as Error).name !== 'AbortError') error = e instanceof AiError ? e.message : `Something went wrong: ${(e as Error).message ?? e}`;
     } finally {
       clearInterval(clock);
+      if (activeClock === clock) activeClock = null;
       controller = null;
       busy = false;
     }
@@ -88,9 +105,22 @@
       const answer = await designGame($state.snapshot(settings), { idea, change: change ? current : undefined }, { signal });
       // The model does not write music, title screens or extra screens, so those stay as they were.
       const next = changeDetail(
-        { ...answer.project, song: current.song, playSong: current.playSong, title: changeDetail(current, 'standard').title, share: current.share, moreScreens: current.moreScreens },
+        {
+          ...answer.project,
+          song: current.song,
+          playSong: current.playSong,
+          title: changeDetail(current, 'standard').title,
+          share: current.share,
+          moreScreens: changeDetail(current, 'standard').moreScreens,
+        },
         current.detail,
       );
+      // Re-check variable limits once the kept tune, title and detail are merged back in.
+      try {
+        generate(next);
+      } catch (e) {
+        throw new AiError(`The new design combined with your current tune or title does not fit: ${(e as Error).message}`);
+      }
       if (settings.level === 'suggest') {
         proposal = { project: next, explanation: answer.explanation, notes: answer.notes, changes: describeChanges(current, next), change };
       } else {
@@ -156,9 +186,11 @@
   }
 
   async function findModels() {
+    modelsController?.abort();
+    modelsController = new AbortController();
     modelsNote = 'Looking…';
     try {
-      models = await askForModels($state.snapshot(settings));
+      models = await askForModels($state.snapshot(settings), { signal: modelsController.signal });
       modelsNote = models.length ? `Found ${models.length}. Pick one in the Model box.` : 'The service listed no models.';
       const model = settings.provider === 'anthropic' ? settings.anthropicModel : settings.openaiModel;
       if (models.length && !models.includes(model.trim())) {
@@ -166,21 +198,28 @@
         else settings.openaiModel = models[0];
       }
     } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
       models = [];
       modelsNote = e instanceof AiError ? e.message : 'Could not get the list.';
+    } finally {
+      modelsController = null;
     }
   }
 
   async function test() {
+    testController?.abort();
+    testController = new AbortController();
     testing = true;
     testNote = null;
     try {
-      const { reply, seconds } = await testConnection($state.snapshot(settings));
+      const { reply, seconds } = await testConnection($state.snapshot(settings), { signal: testController.signal });
       testNote = { good: true, text: `It works. ${modelName(settings)} answered "${reply}" in ${seconds} seconds.` };
     } catch (e) {
+      if ((e as Error).name === 'AbortError') return;
       testNote = { good: false, text: e instanceof AiError ? e.message : `It did not work: ${(e as Error).message ?? e}` };
     } finally {
       testing = false;
+      testController = null;
     }
   }
 </script>
@@ -338,23 +377,23 @@
   {#if settings.provider === 'anthropic'}
     <label class="field">
       <span>API key</span>
-      <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => (testNote = null)} />
+      <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => { testNote = null; aiStore.keyError = ''; }} onblur={aiStore.persistNow} />
     </label>
-    <label class="field">
-      <span>Model</span>
-      <input list="ai-models" bind:value={settings.anthropicModel} oninput={() => (testNote = null)} />
+    <div class="field">
+      <label for="ai-model-anthropic">Model</label>
+      <input id="ai-model-anthropic" list="ai-models" bind:value={settings.anthropicModel} oninput={() => (testNote = null)} />
       <button type="button" class="small" onclick={findModels}>Find models</button>
-    </label>
+    </div>
   {:else}
     <label class="field">
       <span>API key</span>
-      <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => (testNote = null)} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
+      <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => { testNote = null; aiStore.keyError = ''; }} onblur={aiStore.persistNow} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
     </label>
-    <label class="field">
-      <span>Model</span>
-      <input list="ai-models" bind:value={settings.openaiModel} oninput={() => (testNote = null)} />
+    <div class="field">
+      <label for="ai-model-openai">Model</label>
+      <input id="ai-model-openai" list="ai-models" bind:value={settings.openaiModel} oninput={() => (testNote = null)} />
       <button type="button" class="small" onclick={findModels}>Find models</button>
-    </label>
+    </div>
   {/if}
   <datalist id="ai-models">
     {#each models.length ? models : suggested as m}<option value={m}></option>{/each}
@@ -402,6 +441,7 @@
         {/if}
       </p>
     {/if}
+    {#if keyError}<p class="bad" role="alert">{keyError}</p>{/if}
     <button type="button" class="quiet small" onclick={forget}>Forget my keys</button>
   </div>
 
@@ -520,18 +560,11 @@
   .answer {
     white-space: pre-wrap;
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
   .note {
     margin: 4px 0 0 92px;
   }
   .good {
-    color: var(--success, #6c6);
+    color: var(--success);
     font-size: 13px;
   }
   .bad {

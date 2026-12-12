@@ -62,7 +62,8 @@ function readSaved(): Partial<AiSettings> {
     if (raw) {
       const saved = JSON.parse(raw) as Partial<AiSettings>;
       // Saved before there were levels: keep the helper working as it did.
-      if (!AI_LEVELS.includes(saved.level as AiLevel)) saved.level = 'build';
+      if (saved.level === undefined) saved.level = 'build';
+      else if (!AI_LEVELS.includes(saved.level as AiLevel)) saved.level = 'suggest';
       return saved;
     }
   } catch {
@@ -80,25 +81,38 @@ function writeSaved(settings: AiSettings): void {
   }
 }
 
+const keyListeners = new Set<() => void>();
+
+/** Runs `listener` once startAi() finishes loading keys (e.g. from OS keychain). */
+export function onAiKeysLoaded(listener: () => void): () => void {
+  keyListeners.add(listener);
+  return () => keyListeners.delete(listener);
+}
+
 /**
- * Run once before the app appears: reads the keys from where they are kept,
+ * Run once at start-up: reads the keys from where they are kept,
  * and moves any an older version saved with the settings.
  */
 export async function startAi(): Promise<void> {
   const saved = readSaved();
   await loadKeys({ anthropic: saved.anthropicKey, openai: saved.openaiKey });
   if (saved.anthropicKey !== undefined || saved.openaiKey !== undefined) writeSaved({ ...defaultSettings(), ...saved });
+  for (const listener of keyListeners) listener();
 }
 
 export function loadSettings(): AiSettings {
   return { ...defaultSettings(), ...readSaved(), anthropicKey: getKey('anthropic'), openaiKey: getKey('openai') };
 }
 
-/** Saves the settings, and any key that changed in its own safe place. */
-export function saveSettings(settings: AiSettings): void {
+/** Saves non-key settings synchronously and persists changed keys asynchronously. */
+export function saveSettings(settings: AiSettings, onKeyError?: (error: unknown) => void): void {
   writeSaved(settings);
-  if (settings.anthropicKey.trim() !== getKey('anthropic')) void setKey('anthropic', settings.anthropicKey);
-  if (settings.openaiKey.trim() !== getKey('openai')) void setKey('openai', settings.openaiKey);
+  if (settings.anthropicKey.trim() !== getKey('anthropic')) {
+    setKey('anthropic', settings.anthropicKey).catch((e) => onKeyError?.(e));
+  }
+  if (settings.openaiKey.trim() !== getKey('openai')) {
+    setKey('openai', settings.openaiKey).catch((e) => onKeyError?.(e));
+  }
 }
 
 /** True when a model is set up. Whether the level allows a use is `allows`. */
@@ -147,6 +161,7 @@ export async function findModels(settings: AiSettings, options: AskOptions = {})
  * since the person asked for it.
  */
 export async function testConnection(settings: AiSettings, options: AskOptions = {}): Promise<{ reply: string; seconds: number }> {
+  if (settings.level === 'off') throw new AiError('The AI is turned off. Choose a level on the AI helper tab.');
   const started = Date.now();
   const system = 'This is a connection test. Reply with the single word: ready';
   let reply: string;
@@ -154,7 +169,7 @@ export async function testConnection(settings: AiSettings, options: AskOptions =
     const { askAnthropicText } = await import('./anthropic');
     reply = await askAnthropicText(anthropicConnection(settings), system, 'Test', options, 20);
   } else {
-    reply = await askOpenAiText(settings.openaiBaseUrl, settings.openaiKey, settings.openaiModel, system, 'Test', options);
+    reply = await askOpenAiText(settings.openaiBaseUrl, settings.openaiKey, settings.openaiModel, system, 'Test', options, 20);
   }
   return { reply: reply.trim().slice(0, 80), seconds: Math.round((Date.now() - started) / 100) / 10 };
 }
@@ -176,8 +191,9 @@ export async function askText(settings: AiSettings, system: string, user: string
 /** Asks the chosen model, then checks and repairs what comes back. */
 export async function designGame(settings: AiSettings, ask: Ask, options: AskOptions = {}): Promise<DesignResult> {
   if (!allows(settings, 'suggest')) throw new AiError('The AI level chosen does not change games. Choose Suggest or Build on the AI helper tab.');
-  if (!ask.idea.trim()) throw new AiError('Describe the game you want first.');
-  const request = { idea: ask.idea, current: ask.change ? projectToDesign(ask.change) : undefined };
+  const idea = ask.idea.trim().slice(0, 4000);
+  if (!idea) throw new AiError('Describe the game you want first.');
+  const request = { idea, current: ask.change ? projectToDesign(ask.change) : undefined };
 
   let raw: unknown;
   if (settings.provider === 'anthropic') {

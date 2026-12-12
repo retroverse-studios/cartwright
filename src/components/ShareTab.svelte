@@ -2,12 +2,14 @@
   // The Share tab: make one HTML file that plays the game, to email or put
   // on the web. A play page is just the game; a landing page adds a picture,
   // words about the game, how to play, a download and credits.
-  import { onMount } from 'svelte';
-  import { AiError, allows, canUse, loadSettings, modelName } from '../lib/ai';
+  import { onDestroy } from 'svelte';
+  import { AiError } from '../lib/ai';
   import { chooseFile, saveFile } from '../lib/files';
   import { addSource, ART_LICENCES, CODE_LICENCES, newId, today, type HeroKind, type Project } from '../lib/project';
   import { LICENCE_INFO, licenceNotice } from '../lib/licence';
-  import { fileStem, gameName, howToPlay, type Hero } from '../lib/share';
+  import { fileStem, gameName, howToPlay, landingPage, playPage, type Hero } from '../lib/share';
+  import type { Frame } from '../lib/headless';
+  import { aiStore } from '../lib/stores/ai.svelte';
 
   interface Props {
     project: Project;
@@ -20,8 +22,20 @@
   let note = $state('');
   let error = $state('');
   // Writing the words for you is a suggestion, so the Tutor level does not offer it.
-  const aiReady = canUse(loadSettings(), 'suggest');
-  const aiAllowed = allows(loadSettings(), 'suggest');
+  const aiReady = $derived(aiStore.canUse('suggest'));
+  const aiAllowed = $derived(aiStore.allows('suggest'));
+  let draftController: AbortController | null = null;
+  let unmounted = false;
+  let capturedRom: Uint8Array | null = null;
+  let capturedTitle = false;
+
+  onDestroy(() => {
+    unmounted = true;
+    draftController?.abort();
+  });
+
+  const sameRom = (a: Uint8Array | null, b: Uint8Array) =>
+    a !== null && a.length === b.length && a.every((v, i) => v === b[i]);
   const steps = $derived(howToPlay(project));
   const copied = $derived(project.share.sources.filter((s) => s.kind === 'cartridge'));
   const hasAi = $derived(project.share.sources.some((s) => s.kind === 'ai'));
@@ -34,30 +48,71 @@
     { kind: 'slideshow', label: 'Slideshow' },
     { kind: 'upload', label: 'Your own picture' },
   ];
-  /** Pictures taken from the game, as data URLs. */
-  let pictures = $state<{ moments: string[]; gif: string } | null>(null);
+  /** Pictures taken from the game, as data URLs. GIF is encoded lazily when needed. */
+  let pictures = $state<{ moments: string[]; gif: string | null } | null>(null);
+  let capturedClip: Frame[] | null = null;
   let taking = $state(false);
+  let encodingGif = $state(false);
   let pictureNote = $state('');
 
+  // Encode the animated GIF lazily only when the user selects 'gif'.
+  $effect(() => {
+    if (project.share.hero.kind === 'gif' && pictures && !pictures.gif && capturedClip && !encodingGif) {
+      void ensureGif();
+    }
+  });
+
+  // If the user started on 'upload' and switches to a captured kind, capture on demand.
+  $effect(() => {
+    if (project.share.hero.kind !== 'upload' && !pictures && !taking && !pictureNote) {
+      void takePictures();
+    }
+  });
+
+  async function ensureGif(): Promise<string | null> {
+    if (pictures?.gif) return pictures.gif;
+    if (!capturedClip || !capturedClip.length) return null;
+    encodingGif = true;
+    try {
+      const { gifPictureInWorker } = await import('../lib/hero');
+      const gif = await gifPictureInWorker(capturedClip);
+      if (unmounted) return null;
+      if (pictures) pictures = { ...pictures, gif };
+      return gif;
+    } catch (e) {
+      if (!unmounted) pictureNote = `The moving picture could not be made: ${(e as Error).message ?? e}`;
+      return null;
+    } finally {
+      if (!unmounted) encodingGif = false;
+    }
+  }
+
   async function takePictures(rom?: Uint8Array | null) {
+    if (rom && pictures && sameRom(capturedRom, rom) && capturedTitle === project.title.enabled) return;
     taking = true;
     pictureNote = '';
     try {
       rom ??= await buildMine();
+      if (unmounted) return;
       if (!rom) {
         pictureNote = 'The game does not build yet, so there is nothing to take pictures of.';
         return;
       }
       const hero = await import('../lib/hero');
-      const capture = await hero.captureGame(rom, project.title.enabled);
-      pictures = { moments: capture.moments.map(hero.stillPicture), gif: hero.gifPicture(capture.clip) };
+      const capture = await hero.captureGameInWorker(rom, project.title.enabled);
+      if (unmounted) return;
+      capturedClip = capture.clip;
+      const gif = project.share.hero.kind === 'gif' ? await hero.gifPictureInWorker(capture.clip) : null;
+      if (unmounted) return;
+      pictures = { moments: capture.moments.map(hero.stillPicture), gif };
+      capturedRom = rom.slice();
+      capturedTitle = project.title.enabled;
     } catch (e) {
-      pictureNote = `The pictures could not be taken: ${(e as Error).message ?? e}`;
+      if (!unmounted) pictureNote = `The pictures could not be taken: ${(e as Error).message ?? e}`;
     } finally {
-      taking = false;
+      if (!unmounted) taking = false;
     }
   }
-  onMount(() => void takePictures());
 
   async function upload() {
     const file = await chooseFile('image/*');
@@ -78,7 +133,7 @@
     if (choice.kind === 'upload' && choice.upload) return { pictures: [choice.upload], kenBurns, pixelated: false };
     if (!pictures) return undefined;
     const still = pictures.moments[choice.moment] ?? pictures.moments[0];
-    if (choice.kind === 'gif') return { pictures: [pictures.gif], kenBurns: false, pixelated: true };
+    if (choice.kind === 'gif') return pictures.gif ? { pictures: [pictures.gif], kenBurns: false, pixelated: true } : undefined;
     if (choice.kind === 'slideshow') return { pictures: pictures.moments, kenBurns, pixelated: true };
     return still ? { pictures: [still], kenBurns, pixelated: true } : undefined;
   }
@@ -93,12 +148,20 @@
         error = 'The game does not build yet. Press Play to see what is wrong, then try again.';
         return;
       }
-      const [{ default: player }, share] = await Promise.all([import('../generated/player.js?raw'), import('../lib/share')]);
+      const { default: player } = await import('../generated/player.js?raw');
       const snapshot = $state.snapshot(project) as Project;
+      let hero: Hero | undefined;
+      if (kind === 'landing') {
+        if (snapshot.share.hero.kind !== 'upload') {
+          await takePictures(rom);
+          if (snapshot.share.hero.kind === 'gif') await ensureGif();
+        }
+        hero = heroForPage();
+      }
       const html =
         kind === 'play'
-          ? share.playPage({ project: snapshot, rom, player })
-          : share.landingPage({ project: snapshot, rom, player, hero: (await takePictures(rom), heroForPage()) });
+          ? playPage({ project: snapshot, rom, player })
+          : landingPage({ project: snapshot, rom, player, hero });
       const name = `${fileStem(snapshot)}${kind === 'play' ? '-play' : ''}.html`;
       if (await saveFile(name, html, { description: 'Web page', extensions: ['html'] })) {
         note = `Saved ${name} (${Math.round(html.length / 1024)} KB). Open it in any web browser to play.`;
@@ -111,14 +174,18 @@
   }
 
   async function draft() {
+    draftController?.abort();
+    const ctrl = new AbortController();
+    draftController = ctrl;
     busy = 'draft';
     error = '';
     try {
       const { draftBlurb } = await import('../lib/ai/blurb');
-      const blurb = await draftBlurb(loadSettings(), { name: gameName(project), facts: steps });
+      const blurb = await draftBlurb(aiStore.snapshot(), { name: gameName(project), facts: steps }, { signal: ctrl.signal });
+      if (unmounted) return;
       if (blurb.tagline) project.share.tagline = blurb.tagline;
       if (blurb.description) project.share.description = blurb.description;
-      addSource(project.share, { key: 'ai-words', kind: 'ai', what: 'A first draft of the tagline and description', from: `The AI helper, using ${modelName(loadSettings())}` });
+      addSource(project.share, { key: 'ai-words', kind: 'ai', what: 'A first draft of the tagline and description', from: `The AI helper, using ${aiStore.modelName()}` });
     } catch (e) {
       error = e instanceof AiError ? e.message : `Something went wrong: ${(e as Error).message ?? e}`;
     } finally {
@@ -187,7 +254,11 @@
         </button>
       {/each}
     {:else if project.share.hero.kind === 'gif'}
-      <img class="shot chosen big" src={pictures.gif} alt="Three seconds of play" />
+      {#if pictures.gif}
+        <img class="shot chosen big" src={pictures.gif} alt="Three seconds of play" />
+      {:else}
+        <p class="help">Making the moving picture…</p>
+      {/if}
     {:else}
       {#each pictures.moments as src}<img class="shot small-shot" {src} alt="" />{/each}
     {/if}
@@ -427,6 +498,11 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--surface-2);
+  }
+  @media (max-width: 640px) {
+    .source {
+      grid-template-columns: 1fr;
+    }
   }
   .source.copied {
     border-left: 4px solid var(--accent);

@@ -72,12 +72,17 @@ export function regrid(rows: boolean[][], from: Detail, to: Detail, height: numb
 /** The project at another detail, with its background and title picture redrawn to suit. */
 export function changeDetail(project: Project, to: Detail): Project {
   const from = project.detail ?? 'standard';
+  const g = geometry(to);
+  const yMax = g.rows * g.unit;
   return {
     ...project,
     detail: to,
-    playfield: regrid(project.playfield, from, to, geometry(to).rows),
-    moreScreens: (project.moreScreens ?? []).map((rows) => regrid(rows, from, to, geometry(to).rows)),
+    playfield: regrid(project.playfield, from, to, g.rows),
+    moreScreens: (project.moreScreens ?? []).map((rows) => regrid(rows, from, to, g.rows)),
     title: { ...project.title, picture: regrid(project.title.picture, from, to, titlePictureHeight(to)) },
+    player: { ...project.player, startY: Math.min(yMax, project.player.startY) },
+    enemy: { ...project.enemy, startY: Math.min(yMax, project.enemy.startY) },
+    goal: { ...project.goal, y: Math.min(yMax, Math.max(GOAL_HEIGHT, project.goal.y)) },
   };
 }
 
@@ -105,7 +110,9 @@ export interface Player {
 
 /** How the second sprite moves on its own. */
 export type Behavior = 'still' | 'chase' | 'patrol-h' | 'patrol-v';
+export const BEHAVIORS: Behavior[] = ['still', 'chase', 'patrol-h', 'patrol-v'];
 export type Pace = 'slow' | 'medium' | 'fast';
+export const PACES: Pace[] = ['slow', 'medium', 'fast'];
 
 /** The second sprite: an enemy, a coin, a key... whatever the rules make it. */
 export interface Enemy {
@@ -313,6 +320,12 @@ export interface HeroChoice {
 
 /** The largest uploaded picture kept, as a data URL, so projects stay small enough to save. */
 export const UPLOAD_LIMIT = 1_500_000;
+
+/** Strict raster base64 data URL check (rejects SVG, HTML/quote breakouts, and non-base64). */
+const RASTER_DATA_URL = /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+export function isSafeImageDataUrl(value: unknown): value is string {
+  return typeof value === 'string' && RASTER_DATA_URL.test(value);
+}
 
 export function defaultShare(): ShareInfo {
   return {

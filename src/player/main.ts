@@ -15,19 +15,31 @@ const game = JSON.parse(document.getElementById('cartwright-game')!.textContent!
 const rom = Uint8Array.from(atob(game.rom), (c) => c.charCodeAt(0));
 const tv = document.getElementById('tv') as HTMLElement;
 const canvas = tv.querySelector('canvas') as HTMLCanvasElement;
-const workerUrl = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
+let workerUrl: string | null = null;
+
+// Hydrate any cartridge download links from the embedded ROM so the bytes are stored only once.
+const downloadHref = `data:application/octet-stream;base64,${game.rom}`;
+document.querySelectorAll<HTMLAnchorElement>('[data-download-rom]').forEach((link) => {
+  link.href = downloadHref;
+});
 
 let emulator: EmulatorCore | null = null;
+let starting = false;
 const difficulty: ('A' | 'B')[] = ['B', 'B'];
 
 async function start() {
+  if (starting) return;
+  starting = true;
   // Sound may only start after a click, so the game waits for one.
+  workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }));
   emulator ??= new EmulatorCore(canvas, tv, workerUrl);
   try {
     await emulator.play(rom);
   } catch (e) {
     tv.dataset.error = `The game could not start: ${(e as Error).message ?? e}`;
     return;
+  } finally {
+    starting = false;
   }
   emulator.setDifficulty(0, difficulty[0]);
   emulator.setDifficulty(1, difficulty[1]);
@@ -39,15 +51,40 @@ async function start() {
 document.querySelectorAll<HTMLElement>('[data-start]').forEach((b) => b.addEventListener('click', () => void start()));
 
 // Reset and Select spring back, so they are held only while pressed.
+let held: 'reset' | 'select' | null = null;
+const press = (which: 'reset' | 'select') => {
+  if (held === which) return;
+  held = which;
+  emulator?.press(which, true);
+};
+const release = (which: 'reset' | 'select', focusTv = true) => {
+  if (held !== which) return;
+  held = null;
+  emulator?.press(which, false);
+  if (focusTv) tv.focus();
+};
 document.querySelectorAll<HTMLElement>('[data-hold]').forEach((button) => {
   const which = button.dataset.hold as 'reset' | 'select';
-  const set = (down: boolean) => {
-    emulator?.press(which, down);
-    if (!down) tv.focus();
-  };
-  button.addEventListener('pointerdown', () => set(true));
-  button.addEventListener('pointerup', () => set(false));
-  button.addEventListener('pointerleave', () => set(false));
+  button.addEventListener('pointerdown', () => press(which));
+  button.addEventListener('pointerup', () => release(which, true));
+  button.addEventListener('pointercancel', () => release(which, false));
+  button.addEventListener('pointerleave', () => release(which, false));
+  button.addEventListener('blur', () => release(which, false));
+  button.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      if (!e.repeat) press(which);
+    }
+  });
+  button.addEventListener('keyup', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      release(which, true);
+    }
+  });
+});
+window.addEventListener('blur', () => {
+  if (held) release(held, false);
 });
 
 document.querySelectorAll<HTMLButtonElement>('[data-difficulty]').forEach((button) => {

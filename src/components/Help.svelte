@@ -59,6 +59,15 @@
     { what: 'Any "touches" rules', bytes: `${M.touchRules}` },
     { what: 'Any "fire button" rules', bytes: `${M.fireRules}` },
     { what: 'Timer rules', bytes: `${M.timerRules}, plus ${M.eachTimerRule} for each timer rule` },
+    { what: 'Each "score reaches" rule', bytes: `${M.eachScoreRule}` },
+    { what: 'Any "bumps into a wall" rules', bytes: `${M.wallRules}` },
+    { what: 'Each edge watched by an "edge" rule', bytes: `${M.eachEdgeRule}` },
+    { what: 'Any "reaches the goal" rules', bytes: `${M.placeRules}` },
+    { what: '"Flash the screen"', bytes: `${M.flash}` },
+    { what: 'Multiple screens', bytes: `${M.manyScreens}` },
+    { what: 'Player shooting', bytes: `${M.shoot}` },
+    { what: 'Second sprite shooting back', bytes: `${M.enemyShoot}` },
+    { what: 'Changing the second sprite\'s speed', bytes: `${M.changesPace}` },
     { what: 'Lives', bytes: `${M.lives}` },
     { what: 'Any sound', bytes: `${M.sound}` },
     { what: '"End the game"', bytes: `${M.gameOver}` },
@@ -246,7 +255,7 @@
     </table>
     <p>
       Points come in steps of {SCORE_STEPS.join(', ')}. There are {SOUND_NAMES.length} sounds.
-      {#each SOUND_NAMES as sound}{sound[0].toUpperCase() + sound.slice(1)} is {SOUND_HELP[sound]}.{' '}{/each}
+      {#each SOUND_NAMES as sound}{`${sound[0].toUpperCase() + sound.slice(1)} is ${SOUND_HELP[sound]}. `}{/each}
     </p>
     <p>
       <strong>Lives at the start</strong> can be anything up to {MAX_LIVES}. They show as small bars beside
@@ -307,7 +316,7 @@
       <li><strong>Cartridge space</strong> shows how much of the cartridge's 4,096 bytes the game fills. Part of it is the routine that draws the picture, so the bar never starts at zero. A game that outgrows 4,096 bytes gets a bigger cartridge, and Cartwright says so. <button type="button" class="more" onclick={() => (section = 'fit')}>When it will not fit</button> explains.</li>
       <li><strong>Memory for the game</strong> shows how many of the {VARIABLES_TOTAL} spare bytes of memory your game needs. The table below says what costs what.</li>
       <li><strong>See the code Cartwright wrote</strong> shows the batari Basic program. The comments in it use the words from your rule cards. Editing it there does nothing, because Cartwright writes it again each time.</li>
-      <li>Yellow notes under the screen are warnings, such as a rule that can never run. The game still builds.</li>
+      <li>Notes under the screen are warnings, such as a rule that can never run. The game still builds.</li>
     </ul>
     <table>
       <thead><tr><th scope="col">Feature</th><th scope="col">Bytes of memory</th></tr></thead>
@@ -529,8 +538,8 @@
       and off so fast that the eye blends them. Cartwright does neither yet.
     </p>
     <p>
-      The chip also has two thin lines called missiles and a square called the ball. Cartwright leaves them
-      unused for now.
+      The chip also has two thin lines called missiles and a square called the ball. Cartwright uses the ball
+      for the goal and the missiles for shots (the second shot is free when background rows keep thin gaps).
     </p>
 
     <h3>Why the background is made of big blocks</h3>
@@ -581,21 +590,21 @@
     </p>
     <table>
       <thead>
-        <tr><th>What ran out</th><th>How you find out</th><th>First thing to try</th></tr>
+        <tr><th scope="col">What ran out</th><th scope="col">How you find out</th><th scope="col">First thing to try</th></tr>
       </thead>
       <tbody>
         <tr>
-          <th>Cartridge space</th>
+          <th scope="row">Cartridge space</th>
           <td>A message says the game or program is too big, and by how many bytes.</td>
           <td>A bigger cartridge.</td>
         </tr>
         <tr>
-          <th>Memory</th>
+          <th scope="row">Memory</th>
           <td>A message says the game needs more than {VARIABLES_TOTAL} variables. In your own program, you run out of letters.</td>
           <td>Use less, pack more into each byte, or choose the fine background for {SUPERCHIP_VARIABLES} more.</td>
         </tr>
         <tr>
-          <th>Time</th>
+          <th scope="row">Time</th>
           <td>The picture rolls or jitters. A note under the game, or on the Code tab, says a frame is more than 262 lines.</td>
           <td>Do less in each frame.</td>
         </tr>
@@ -621,7 +630,7 @@
       message says by how many bytes and offers <strong>Make it an 8K cartridge</strong>. That adds one
       line near the top of the program:
     </p>
-    <pre>{` set romsize 8k`}</pre>
+    <pre> set romsize 8k</pre>
     <p>
       With that line your program has bank 1 to itself, about 4,000 bytes. On a 4K cartridge it shares the
       space with batari Basic's own drawing code, which takes about 1,300. That code moves to bank 2, and
@@ -779,7 +788,7 @@
         same, in the browser, in Stella and on a flash cartridge.
       </dd>
 
-      <dt>A yellow note appeared under the game</dt>
+      <dt>A warning note appeared under the game</dt>
       <dd>
         Cartwright spotted a rule that cannot work, for example one that waits for lives to run out in a game
         with no lives. The note says which. The game still runs without that rule.
