@@ -532,11 +532,4 @@
     line-height: 1.45;
     margin: 8px 0 0;
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
 </style>

@@ -9,13 +9,64 @@
   let { value = $bindable(), label }: Props = $props();
 
   let open = $state(false);
+  let root: HTMLDivElement;
+  let trigger: HTMLButtonElement;
+  let swatchesEl = $state<HTMLDivElement | null>(null);
+
+  const HUE_NAMES = [
+    'Grey', 'Gold', 'Yellow-orange', 'Red-orange', 'Red', 'Magenta', 'Purple', 'Indigo',
+    'Blue', 'Sky blue', 'Cyan', 'Teal', 'Green', 'Yellow-green', 'Olive', 'Amber',
+  ];
+
+  function close(returnFocus = false) {
+    open = false;
+    if (returnFocus) trigger?.focus();
+  }
+
+  $effect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (root && !root.contains(e.target as Node)) close(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close(true);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    // Move focus to the selected swatch when opened.
+    queueMicrotask(() => {
+      const selected = swatchesEl?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+      selected?.focus();
+    });
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
+
+  function onSwatchKey(e: KeyboardEvent, hue: number, luma: number) {
+    let nh = hue;
+    let nl = luma;
+    if (e.key === 'ArrowRight') nh = (hue + 1) % HUES;
+    else if (e.key === 'ArrowLeft') nh = (hue + HUES - 1) % HUES;
+    else if (e.key === 'ArrowDown') nl = (luma + 1) % LUMAS;
+    else if (e.key === 'ArrowUp') nl = (luma + LUMAS - 1) % LUMAS;
+    else return;
+    e.preventDefault();
+    swatchesEl?.querySelector<HTMLButtonElement>(`[data-hue="${nh}"][data-luma="${nl}"]`)?.focus();
+  }
 </script>
 
-<div class="picker">
+<div class="picker" bind:this={root}>
   <button
     type="button"
     class="current"
+    bind:this={trigger}
     aria-expanded={open}
+    aria-haspopup="listbox"
     onclick={() => (open = !open)}
     title="Choose a colour"
   >
@@ -25,20 +76,26 @@
   </button>
 
   {#if open}
-    <div class="swatches" role="listbox" aria-label="{label} colour">
+    <div class="swatches" bind:this={swatchesEl} role="listbox" aria-label="{label} colour">
       {#each Array.from({ length: LUMAS }, (_, l) => l) as luma}
         {#each Array.from({ length: HUES }, (_, h) => h) as hue}
           {@const v = colorValue(hue, luma)}
+          {@const selected = v === (value & 0xfe)}
           <button
             type="button"
             role="option"
-            aria-selected={v === (value & 0xfe)}
+            tabindex={selected ? 0 : -1}
+            aria-selected={selected}
+            aria-label="{HUE_NAMES[hue]}, brightness {luma + 1} of {LUMAS}, {basicHex(v)}"
+            data-hue={hue}
+            data-luma={luma}
             class="swatch"
             style:background={cssColor(v)}
-            title={basicHex(v)}
+            title="{HUE_NAMES[hue]} {luma + 1} ({basicHex(v)})"
+            onkeydown={(e) => onSwatchKey(e, hue, luma)}
             onclick={() => {
               value = v;
-              open = false;
+              close(true);
             }}
           ></button>
         {/each}
@@ -71,8 +128,8 @@
   }
   .swatches {
     display: grid;
-    grid-template-columns: repeat(16, 16px);
-    grid-auto-rows: 16px;
+    grid-template-columns: repeat(16, 24px);
+    grid-auto-rows: 24px;
     gap: 2px;
     padding: 6px;
     background: var(--surface-2);
@@ -83,8 +140,8 @@
     overflow-x: auto;
   }
   .swatch {
-    width: 16px;
-    height: 16px;
+    width: 24px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: 3px;

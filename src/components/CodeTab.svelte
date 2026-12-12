@@ -647,11 +647,4 @@
     margin: 10px 0 6px;
     max-width: 72ch;
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
 </style>

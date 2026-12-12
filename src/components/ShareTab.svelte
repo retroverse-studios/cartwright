@@ -458,6 +458,11 @@
     border-radius: 8px;
     background: var(--surface-2);
   }
+  @media (max-width: 640px) {
+    .source {
+      grid-template-columns: 1fr;
+    }
+  }
   .source.copied {
     border-left: 4px solid var(--accent);
   }

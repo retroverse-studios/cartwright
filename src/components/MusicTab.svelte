@@ -178,6 +178,36 @@
       return { index, channel, rows, elsewhere, hasElsewhere: elsewhere.some(Boolean) };
     }),
   );
+  let cursor = $state<[{ r: number; s: number }, { r: number; s: number }]>([
+    { r: 0, s: 0 },
+    { r: 0, s: 0 },
+  ]);
+
+  function onRollKey(e: KeyboardEvent, ch: 0 | 1, rows: Row[]) {
+    if (!rows.length) return;
+    let { r, s } = cursor[ch];
+    if (e.key === 'ArrowRight') s = (s + 1) % steps;
+    else if (e.key === 'ArrowLeft') s = (s - 1 + steps) % steps;
+    else if (e.key === 'ArrowDown') r = (r + 1) % rows.length;
+    else if (e.key === 'ArrowUp') r = (r - 1 + rows.length) % rows.length;
+    else if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      const row = rows[Math.min(r, rows.length - 1)];
+      const notes = project.song.channels[ch].notes;
+      if (same(notes[s], row)) {
+        notes[s] = null;
+      } else {
+        notes[s] = { audc: row.audc, audf: row.audf };
+        if (audition && !live) hear(notes[s]!, ch);
+      }
+      return;
+    } else return;
+    e.preventDefault();
+    cursor[ch] = { r, s };
+    const row = rows[r];
+    hover = `Step ${s + 1}: ${row.label}${row.hz ? ` (${Math.round(row.hz)} Hz${row.cents ? `, ${row.cents > 0 ? '+' : '−'}${Math.abs(row.cents)} cents` : ''})` : ''}`;
+    (e.currentTarget as HTMLElement).querySelector<HTMLElement>(`[data-row="${r}"][data-step="${s}"]`)?.focus();
+  }
 </script>
 
 <p class="help">
@@ -247,13 +277,16 @@
     <p class="muted">{VOICES.find((v) => v.id === grid.channel.voice)?.about}</p>
 
     <div class="scroll">
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div
         class="roll"
+        role="grid"
+        tabindex="-1"
+        aria-label="Channel {grid.index + 1} notes"
         style:--steps={steps}
         onpointerdown={(e) => press(e, grid.index, grid.rows)}
         onpointermove={(e) => point(e, grid.rows)}
         onpointerleave={() => (hover = '')}
+        onkeydown={(e) => onRollKey(e, grid.index, grid.rows)}
       >
         {#if grid.hasElsewhere}
           <div class="label other" title="Notes drawn with another sound. They still play. Click one to remove it.">Other</div>
@@ -265,6 +298,7 @@
               class:beat={step % 4 === 0}
               class:barline={step % STEPS_PER_BAR === 0}
               title={n ? `${noteName(n)}. Click to remove.` : ''}
+              aria-label={n ? `Step ${step + 1}, ${noteName(n)} from another voice, click to remove` : `Step ${step + 1}, empty`}
               disabled={n === null}
               onclick={() => (project.song.channels[grid.index].notes[step] = null)}
             ></button>
@@ -275,13 +309,20 @@
             {row.label}{#if row.hz && Math.abs(row.cents) > 9}<small>{row.cents > 0 ? '+' : '−'}{Math.abs(row.cents)}</small>{/if}
           </div>
           {#each grid.channel.notes as n, step}
+            {@const active = same(n, row)}
+            {@const isFocused = r === Math.min(cursor[grid.index].r, grid.rows.length - 1) && step === Math.min(cursor[grid.index].s, steps - 1)}
             <div
               class="cell"
-              class:on={same(n, row)}
+              role="gridcell"
+              tabindex={isFocused ? 0 : -1}
+              aria-selected={active}
+              aria-label="Step {step + 1}, {row.label}, {active ? 'on' : 'off'}"
+              class:on={active}
               class:beat={step % 4 === 0}
               class:barline={step % STEPS_PER_BAR === 0}
               data-row={r}
               data-step={step}
+              onfocus={() => (cursor[grid.index] = { r, s: step })}
             ></div>
           {/each}
         {/each}
@@ -290,7 +331,7 @@
   </section>
 {/each}
 
-<p class="muted readout" role="status">{hover || 'Point at a square to see which note it is. A small number beside a note is how many hundredths of a semitone it is off.'}</p>
+<p class="muted readout">{hover || 'Point at a square to see which note it is. A small number beside a note is how many hundredths of a semitone it is off.'}</p>
 
 <div class="bar foot">
   <button type="button" class="small" onclick={() => oncode(`${safeFileName(title, 'tune')}-tune.bas`, songToBasic($state.snapshot(song) as Song, title))}>

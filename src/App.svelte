@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Assistant from './components/Assistant.svelte';
   import Guide from './components/Guide.svelte';
   import Help from './components/Help.svelte';
@@ -77,6 +77,39 @@
   function showHelp(section: string) {
     helpSection = section;
     showTab('help');
+  }
+
+  onMount(() => {
+    const onHash = () => {
+      const section = helpFromAddress();
+      if (section) showHelp(section);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  });
+
+  function onTabKey(e: KeyboardEvent, index: number) {
+    let next = index;
+    if (e.key === 'ArrowRight') next = (index + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    showTab(TABS[next].id);
+    (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(`#tab-${TABS[next].id}`)?.focus();
+  }
+
+  function onScreenTabKey(e: KeyboardEvent, index: number, total: number) {
+    let next = index;
+    if (e.key === 'ArrowRight') next = (index + 1) % total;
+    else if (e.key === 'ArrowLeft') next = (index - 1 + total) % total;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = total - 1;
+    else return;
+    e.preventDefault();
+    screenShown = next;
+    (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(`[data-screen-tab="${next}"]`)?.focus();
   }
 
   // The walkthroughs. "new" means nobody has been asked yet, "done" means
@@ -374,6 +407,8 @@
   const enemyLabel = $derived(project.enemy.name.trim() || 'Second sprite');
 </script>
 
+<a class="skip-link" href="#main-content">Skip to main content</a>
+
 {#if desktop}
   {#await import('./components/UpdateBanner.svelte') then { default: UpdateBanner }}
     <UpdateBanner bind:this={updater} />
@@ -383,7 +418,7 @@
 <header class="topbar">
   <div class="brand">
     <span class="logo" aria-hidden="true"></span>
-    <span class="name">Cartwright</span>
+    <h1 class="name">Cartwright</h1>
   </div>
   <label class="project-name">
     <span class="visually-hidden">Game name</span>
@@ -406,7 +441,7 @@
   </div>
 </header>
 
-<main class="layout">
+<main id="main-content" class="layout">
   <section class="editors">
     {#if guide === 'new'}
       <aside class="offer" aria-label="Walkthroughs">
@@ -428,12 +463,24 @@
       />
     {/if}
     <div class="tabs" role="tablist" aria-label="What to edit">
-      {#each TABS as t}
-        <button type="button" role="tab" aria-selected={tab === t.id} class:on={tab === t.id} onclick={() => showTab(t.id)}>
+      {#each TABS as t, i}
+        <button
+          type="button"
+          id="tab-{t.id}"
+          role="tab"
+          tabindex={tab === t.id ? 0 : -1}
+          aria-selected={tab === t.id}
+          aria-controls="panel-{t.id}"
+          class:on={tab === t.id}
+          onclick={() => showTab(t.id)}
+          onkeydown={(e) => onTabKey(e, i)}
+        >
           {t.label}
         </button>
       {/each}
     </div>
+
+    <div class="tab-panel" id="panel-{tab}" role="tabpanel" aria-labelledby="tab-{tab}">
 
     {#if tab === 'sprites'}
       <div class="panel">
@@ -502,18 +549,32 @@
           The sprites are shown where they start.
           <button type="button" class="more" onclick={() => showHelp('tabs')}>More about this tab</button>
         </p>
-        <div class="screens" role="tablist" aria-label="Screens">
-          {#each [project.playfield, ...project.moreScreens] as _, i}
-            <button type="button" role="tab" class="small" class:on={screenShown === i} aria-selected={screenShown === i} onclick={() => (screenShown = i)}>
-              Screen {i + 1}
-            </button>
-          {/each}
-          {#if project.moreScreens.length < MAX_SCREENS - 1}
-            <button type="button" class="quiet small" onclick={addScreen}>+ Add a screen</button>
-          {/if}
-          {#if screenShown > 0}
-            <button type="button" class="quiet small" onclick={deleteScreen}>Delete screen {screenShown + 1}</button>
-          {/if}
+        <div class="screens-bar">
+          <div class="screens" role="tablist" aria-label="Screens">
+            {#each [project.playfield, ...project.moreScreens] as _, i}
+              <button
+                type="button"
+                role="tab"
+                data-screen-tab={i}
+                tabindex={screenShown === i ? 0 : -1}
+                class="small"
+                class:on={screenShown === i}
+                aria-selected={screenShown === i}
+                onclick={() => (screenShown = i)}
+                onkeydown={(e) => onScreenTabKey(e, i, 1 + project.moreScreens.length)}
+              >
+                Screen {i + 1}
+              </button>
+            {/each}
+          </div>
+          <div class="screen-actions">
+            {#if project.moreScreens.length < MAX_SCREENS - 1}
+              <button type="button" class="quiet small" onclick={addScreen}>+ Add a screen</button>
+            {/if}
+            {#if screenShown > 0}
+              <button type="button" class="quiet small" onclick={deleteScreen}>Delete screen {screenShown + 1}</button>
+            {/if}
+          </div>
         </div>
         {#if project.moreScreens.length}
           <p class="help">A rule with "go to the next screen" moves between them, and after the last comes back to the first.</p>
@@ -610,6 +671,7 @@
         <RuleCards bind:rules={project.rules} enemyName={project.enemy.name} lives={project.lives} enemyOn={project.enemy.enabled} solidWalls={project.solidWalls} enemyMoves={project.enemy.enabled && project.enemy.behavior !== 'still'} screens={1 + project.moreScreens.length} rowGaps={project.rowGaps} />
       </div>
     {/if}
+    </div>
   </section>
 
   <section class="play">
@@ -788,6 +850,29 @@
     font-weight: 700;
     font-size: 18px;
     letter-spacing: 0.02em;
+  }
+  .brand .name {
+    margin: 0;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  .tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+  .screens-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 10px;
+  }
+  .screen-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
   }
   .logo {
     width: 22px;
@@ -1007,12 +1092,5 @@
     padding: 12px;
     font-size: 12px;
     line-height: 1.45;
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
 </style>

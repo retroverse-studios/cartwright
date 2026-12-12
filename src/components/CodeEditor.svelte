@@ -159,6 +159,34 @@
 
   const languageCompartment = new Compartment();
   let lastEmitted = value;
+  // Allow Escape followed by Tab/Shift+Tab to leave the editor (avoids WCAG 2.1.2 keyboard trap).
+  let tabEscaped = false;
+  const tabKeymap = keymap.of([
+    {
+      key: 'Escape',
+      run() {
+        tabEscaped = true;
+        return false;
+      },
+    },
+    {
+      key: 'Tab',
+      run(target) {
+        if (tabEscaped) {
+          tabEscaped = false;
+          return false;
+        }
+        return indentWithTab.run!(target);
+      },
+      shift(target) {
+        if (tabEscaped) {
+          tabEscaped = false;
+          return false;
+        }
+        return indentWithTab.shift!(target);
+      },
+    },
+  ]);
 
   function languageExtensions(langName: Language) {
     const lang = StreamLanguage.define(langName === 'asm' ? assembly : basic);
@@ -173,7 +201,16 @@
         doc: value,
         extensions: [
           basicSetup,
-          keymap.of([indentWithTab]),
+          tabKeymap,
+          EditorView.contentAttributes.of({ 'aria-label': 'Program editor. Press Escape then Tab to move focus out.' }),
+          EditorView.domEventHandlers({
+            keydown(e) {
+              if (e.key !== 'Escape' && e.key !== 'Tab' && e.key !== 'Shift') tabEscaped = false;
+            },
+            blur() {
+              tabEscaped = false;
+            },
+          }),
           languageCompartment.of(languageExtensions(language)),
           syntaxHighlighting(colours),
           lintGutter(),

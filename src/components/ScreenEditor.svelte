@@ -65,27 +65,46 @@
       ? [{ key: 'goal', ...marker({ sprite: { rows: GOAL_ROWS, color: project.playfieldColor }, startX: project.goal.x, startY: project.goal.y }) }]
       : []),
   ]);
-  // A rule that stops using the goal takes its tool away.
+  // A rule or sprite toggle that takes a tool away returns to painting walls.
   $effect(() => {
-    if ((tool === 'goal' && !goalOn) || screen > 0) tool = 'paint';
+    if ((tool === 'goal' && !goalOn) || (tool === 'enemy' && !project.enemy.enabled) || screen > 0) tool = 'paint';
   });
+
+  const availableTools = $derived<Tool[]>([
+    'paint',
+    'player',
+    ...(project.enemy.enabled ? (['enemy'] as Tool[]) : []),
+    ...(goalOn ? (['goal'] as Tool[]) : []),
+  ]);
+
+  function onToolKey(e: KeyboardEvent, currentTool: Tool) {
+    const idx = availableTools.indexOf(currentTool);
+    if (idx < 0) return;
+    let next = idx;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % availableTools.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + availableTools.length) % availableTools.length;
+    else return;
+    e.preventDefault();
+    tool = availableTools[next];
+    (e.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(`[data-tool="${tool}"]`)?.focus();
+  }
 </script>
 
 {#if screen === 0}
 <div class="tools" role="radiogroup" aria-label="Screen tool">
-  <button type="button" role="radio" aria-checked={tool === 'paint'} class="small" class:on={tool === 'paint'} onclick={() => (tool = 'paint')}>
+  <button type="button" role="radio" data-tool="paint" tabindex={tool === 'paint' ? 0 : -1} aria-checked={tool === 'paint'} class="small" class:on={tool === 'paint'} onclick={() => (tool = 'paint')} onkeydown={(e) => onToolKey(e, 'paint')}>
     Paint walls
   </button>
-  <button type="button" role="radio" aria-checked={tool === 'player'} class="small" class:on={tool === 'player'} onclick={() => (tool = 'player')}>
+  <button type="button" role="radio" data-tool="player" tabindex={tool === 'player' ? 0 : -1} aria-checked={tool === 'player'} class="small" class:on={tool === 'player'} onclick={() => (tool = 'player')} onkeydown={(e) => onToolKey(e, 'player')}>
     Place player
   </button>
   {#if project.enemy.enabled}
-    <button type="button" role="radio" aria-checked={tool === 'enemy'} class="small" class:on={tool === 'enemy'} onclick={() => (tool = 'enemy')}>
+    <button type="button" role="radio" data-tool="enemy" tabindex={tool === 'enemy' ? 0 : -1} aria-checked={tool === 'enemy'} class="small" class:on={tool === 'enemy'} onclick={() => (tool = 'enemy')} onkeydown={(e) => onToolKey(e, 'enemy')}>
       Place {enemyLabel}
     </button>
   {/if}
   {#if goalOn}
-    <button type="button" role="radio" aria-checked={tool === 'goal'} class="small" class:on={tool === 'goal'} onclick={() => (tool = 'goal')}>
+    <button type="button" role="radio" data-tool="goal" tabindex={tool === 'goal' ? 0 : -1} aria-checked={tool === 'goal'} class="small" class:on={tool === 'goal'} onclick={() => (tool = 'goal')} onkeydown={(e) => onToolKey(e, 'goal')}>
       Place the goal
     </button>
   {/if}

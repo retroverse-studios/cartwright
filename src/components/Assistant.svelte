@@ -414,21 +414,21 @@
       <span>API key</span>
       <input type="password" autocomplete="off" bind:value={settings.anthropicKey} oninput={() => { testNote = null; keyError = ''; }} onblur={persistSettings} />
     </label>
-    <label class="field">
-      <span>Model</span>
-      <input list="ai-models" bind:value={settings.anthropicModel} oninput={() => (testNote = null)} />
+    <div class="field">
+      <label for="ai-model-anthropic">Model</label>
+      <input id="ai-model-anthropic" list="ai-models" bind:value={settings.anthropicModel} oninput={() => (testNote = null)} />
       <button type="button" class="small" onclick={findModels}>Find models</button>
-    </label>
+    </div>
   {:else}
     <label class="field">
       <span>API key</span>
       <input type="password" autocomplete="off" bind:value={settings.openaiKey} oninput={() => { testNote = null; keyError = ''; }} onblur={persistSettings} placeholder={preset && !preset.needsKey ? 'Not needed' : ''} />
     </label>
-    <label class="field">
-      <span>Model</span>
-      <input list="ai-models" bind:value={settings.openaiModel} oninput={() => (testNote = null)} />
+    <div class="field">
+      <label for="ai-model-openai">Model</label>
+      <input id="ai-model-openai" list="ai-models" bind:value={settings.openaiModel} oninput={() => (testNote = null)} />
       <button type="button" class="small" onclick={findModels}>Find models</button>
-    </label>
+    </div>
   {/if}
   <datalist id="ai-models">
     {#each models.length ? models : suggested as m}<option value={m}></option>{/each}
@@ -595,18 +595,11 @@
   .answer {
     white-space: pre-wrap;
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
   .note {
     margin: 4px 0 0 92px;
   }
   .good {
-    color: var(--success, #6c6);
+    color: var(--success);
     font-size: 13px;
   }
   .bad {

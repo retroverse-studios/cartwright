@@ -581,21 +581,21 @@
     </p>
     <table>
       <thead>
-        <tr><th>What ran out</th><th>How you find out</th><th>First thing to try</th></tr>
+        <tr><th scope="col">What ran out</th><th scope="col">How you find out</th><th scope="col">First thing to try</th></tr>
       </thead>
       <tbody>
         <tr>
-          <th>Cartridge space</th>
+          <th scope="row">Cartridge space</th>
           <td>A message says the game or program is too big, and by how many bytes.</td>
           <td>A bigger cartridge.</td>
         </tr>
         <tr>
-          <th>Memory</th>
+          <th scope="row">Memory</th>
           <td>A message says the game needs more than {VARIABLES_TOTAL} variables. In your own program, you run out of letters.</td>
           <td>Use less, pack more into each byte, or choose the fine background for {SUPERCHIP_VARIABLES} more.</td>
         </tr>
         <tr>
-          <th>Time</th>
+          <th scope="row">Time</th>
           <td>The picture rolls or jitters. A note under the game, or on the Code tab, says a frame is more than 262 lines.</td>
           <td>Do less in each frame.</td>
         </tr>
