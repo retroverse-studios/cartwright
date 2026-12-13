@@ -296,6 +296,16 @@ Next, roughly in order:
 The reasoning behind these, and ideas parked for later, are in
 [docs/IDEAS.md](docs/IDEAS.md).
 
+## Why "Cartwright"?
+
+A *-wright* is a maker or builder — a shipwright builds ships, a playwright
+makes plays, and a cartwright historically built carts. Here, **cart** means an
+Atari 2600 **cartridge**: Cartwright is a workshop for making cartridges. The
+name also doubles as getting the **cart** — and the **CRT** — **right**
+(keeping every NTSC frame steady at 262 scanlines), and shares a happy
+coincidence with Steve Wright, author of Atari's 1979 *Stella Programmer's
+Guide*.
+
 ## Credits and licence
 
 Cartwright is free software under the [GPL-3.0](LICENSE), because it carries
