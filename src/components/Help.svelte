@@ -163,6 +163,16 @@
       installs only when you press the button, and your games and programs are kept. The browser version
       is always the newest.
     </p>
+
+    <h3>Why the name?</h3>
+    <p>
+      A <em>-wright</em> is a maker or builder — a shipwright builds ships, a playwright makes plays, and a
+      cartwright historically built carts. Here, <strong>cart</strong> means an Atari 2600
+      <strong>cartridge</strong>: Cartwright is a workshop for making cartridges. The name also doubles as
+      getting the <strong>cart</strong> — and the <strong>CRT</strong> — <strong>right</strong>, keeping
+      every television frame steady at 262 scanlines, and shares a happy coincidence with Steve Wright, who
+      wrote Atari's 1979 <em>Stella Programmer's Guide</em>.
+    </p>
   {:else if current === 'tabs'}
     <h3>Sprites</h3>
     <p>
