@@ -128,6 +128,8 @@
       <tbody>
         <tr><th scope="row">Arrow keys</th><td>The joystick</td></tr>
         <tr><th scope="row">Space</th><td>The fire button</td></tr>
+        <tr><th scope="row">On-screen pad (touchscreens)</th><td>A directional pad and Fire button appear under the screen on phones and tablets</td></tr>
+        <tr><th scope="row">Undo and Redo, at the top</th><td>Step back or forward through recent project changes (also Ctrl+Z / Cmd+Z and Ctrl+Shift+Z / Cmd+Shift+Z outside text boxes)</td></tr>
         <tr><th scope="row">Restart, at the top</th><td>Builds the game again and starts it from the beginning</td></tr>
         <tr><th scope="row">Reset and Select, under the screen</th><td>The console's two springy switches. Hold the button down to hold the switch down. Most games start again on Reset, and many use Select to choose a game or a setting.</td></tr>
         <tr><th scope="row">Left and right difficulty, under the screen</th><td>The console's two difficulty switches. A is the harder setting and B the easier one. Each game decides what they change, and many ignore them.</td></tr>
@@ -146,8 +148,8 @@
       computer, or to send it to someone. Programs on the Code tab have their own Save and Open buttons.
     </p>
     <p>
-      <strong>Start over</strong> replaces your project with the starter game. It asks first, and it cannot be
-      undone.
+      <strong>Start over</strong> replaces your project with the starter game. It asks first, and you can
+      press <strong>Undo</strong> to bring your game back.
     </p>
 
     <h3>The browser and the desktop app</h3>

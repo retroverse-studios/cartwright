@@ -9,7 +9,8 @@ code under the author's direction. The author reviewed, edited and approved the 
 [AI-USE.md](AI-USE.md) says what the models did, what they did not, and how
 the work is checked.
 
-**[Try it in your browser](https://cartwright.retroverse.studio/app/)**, or see the
+**[Try it in your browser](https://cartwright.retroverse.studio/app/)**, read the
+[in-app manual](https://cartwright.retroverse.studio/app/#help), or see the
 [project page](https://cartwright.retroverse.studio/).
 
 [![Cartwright: a sprite editor beside a running Atari 2600 game](site/img/app.png)](https://cartwright.retroverse.studio/)
@@ -51,9 +52,9 @@ Made on the visual tabs, with no code:
   the Music tab, and a title screen with a menu for difficulty, sound and
   music.
 
-What is missing: more than two sprites, scrolling, gravity and jumping, and
-touch controls for phones. The Code tab has none of these limits, and
-there is no step-by-step debugger yet.
+What is missing: more than two sprites, scrolling, and gravity and jumping.
+The Code tab has none of these limits, and there is no step-by-step debugger
+yet.
 
 The browser version always has the newest features. The desktop app is
 released for macOS, Windows and Linux, catches up at each release, and has
