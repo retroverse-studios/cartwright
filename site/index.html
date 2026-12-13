@@ -161,6 +161,76 @@
         box-shadow: 0 18px 50px rgb(0 0 0 / 0.16);
         background: var(--surface);
       }
+      .shot-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 10px 14px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--border);
+      }
+      .shot-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .shot-tab,
+      .shot-toggle {
+        font: inherit;
+        font-size: 14px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .shot-tab:hover,
+      .shot-toggle:hover {
+        color: var(--text);
+        background: var(--surface);
+      }
+      .shot-tab[aria-selected='true'] {
+        background: var(--accent);
+        color: var(--accent-text);
+        font-weight: 600;
+      }
+      .shot-toggle {
+        border-color: var(--border);
+        font-size: 13px;
+        padding: 4px 10px;
+      }
+      .shot-tab:focus-visible,
+      .shot-toggle:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .shot-stage {
+        position: relative;
+        aspect-ratio: 16 / 10;
+        background: var(--surface);
+      }
+      .shot-stage img {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        opacity: 0;
+        transition: opacity 0.45s ease;
+        pointer-events: none;
+      }
+      .shot-stage img.active {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .shot-stage img {
+          transition: none;
+        }
+      }
       .shot img,
       .card img {
         display: block;
@@ -358,8 +428,26 @@
             The free book <a href="https://michael-borck.github.io/design-the-game-direct-ai/"><em>Design the Game, Direct the AI</em></a>
             covers designing 2600 games and directing AI models to build them, with a chapter on Cartwright.
           </p>
-          <div class="shot">
-            <img src="./img/app.png" width="2560" height="1600" alt="Cartwright in a browser: a sprite editor on the left, and on the right a running Atari 2600 game with a yellow figure, a red ghost, blue walls, three lives and a score." />
+          <div class="shot" id="hero-showcase" role="region" aria-roledescription="carousel" aria-label="Cartwright workspace tabs">
+            <div class="shot-bar">
+              <div class="shot-tabs" role="tablist" aria-label="Choose a tab to preview">
+                <button type="button" class="shot-tab" role="tab" aria-selected="true" tabindex="0" data-slide="0">Sprites</button>
+                <button type="button" class="shot-tab" role="tab" aria-selected="false" tabindex="-1" data-slide="1">Screen</button>
+                <button type="button" class="shot-tab" role="tab" aria-selected="false" tabindex="-1" data-slide="2">Rules</button>
+                <button type="button" class="shot-tab" role="tab" aria-selected="false" tabindex="-1" data-slide="3">Music</button>
+                <button type="button" class="shot-tab" role="tab" aria-selected="false" tabindex="-1" data-slide="4">Code</button>
+                <button type="button" class="shot-tab" role="tab" aria-selected="false" tabindex="-1" data-slide="5">Share</button>
+              </div>
+              <button type="button" class="shot-toggle" id="hero-pause" aria-pressed="false">Pause</button>
+            </div>
+            <div class="shot-stage">
+              <img class="active" src="./img/app.png" width="2560" height="1600" alt="Cartwright's Sprites tab: a yellow player pixel editor on the left, and a running Atari 2600 game with console switches and space meters on the right." />
+              <img src="./img/app-screen.png" width="2560" height="1600" loading="lazy" alt="Cartwright's Screen tab: a 32 by 11 playfield grid with blue walls, starting positions for the player and ghost, and the live game on the right." />
+              <img src="./img/app-rules.png" width="2560" height="1600" loading="lazy" alt="Cartwright's Rules tab: plain-English When/then rule cards for touching the ghost, scoring each second, and ending the game when lives run out." />
+              <img src="./img/app-music.png" width="2560" height="1600" loading="lazy" alt="Cartwright's Music tab: a two-channel Atari 2600 piano roll showing real hardware pitches beside the running game." />
+              <img src="./img/app-code.png" width="2560" height="1600" loading="lazy" alt="Cartwright's Code tab: syntax-highlighted batari Basic source code in a full editor beside the running Atari 2600 emulator." />
+              <img src="./img/app-share.png" width="2560" height="1600" loading="lazy" alt="Cartwright's Share tab: one-click Play page and Landing page export with captured game screenshots." />
+            </div>
           </div>
         </div>
 
@@ -368,14 +456,14 @@
           <p class="sub">You never see a line of code unless you want to. Cartwright writes it for you from what you draw and the rules you choose.</p>
           <div class="steps">
             <div class="card">
-              <div class="pic"><img src="./img/screen.png" width="1639" height="1052" loading="lazy" alt="The screen editor: a grid of blocks with blue walls, and the two sprites shown where they start." /></div>
+              <div class="pic"><img src="./img/screen.png" width="1400" height="1120" loading="lazy" alt="The screen editor: a grid of blocks with blue walls, and the two sprites shown where they start." /></div>
               <div class="body">
                 <h3><span class="num">1.</span> Draw</h3>
                 <p>Paint two sprites pixel by pixel and build the screen from chunky blocks, in the console's own 128 colours. Click where each sprite starts.</p>
               </div>
             </div>
             <div class="card">
-              <div class="pic"><img src="./img/rules.png" width="1639" height="1746" loading="lazy" alt="Rule cards reading: when the player touches Ghost, then lose a life, and play a sound, and send the player back to the start." /></div>
+              <div class="pic"><img src="./img/rules.png" width="1400" height="1280" loading="lazy" alt="Rule cards reading: when the player touches Ghost, then lose a life, and play a sound, and send the player back to the start." /></div>
               <div class="body">
                 <h3><span class="num">2.</span> Set the rules</h3>
                 <p>"When the player touches the ghost, lose a life and play a sound." Rules are cards you fill in from drop-downs: score, lives, timers, shots, goals, screens, sounds, game over.</p>
@@ -482,6 +570,11 @@
             and the AI helper stays off until you set it up.
             <a href="https://github.com/retroverse-studios/cartwright/blob/main/AI-USE.md">What the models did, and what they did not</a>.
           </p>
+          <p class="sub">
+            <em>Why "Cartwright"?</em> A <em>-wright</em> is a maker — here, a cartridge maker. It also doubles as
+            getting the cart (and the CRT) right at a steady 262 scanlines, with a nod to Steve Wright, author of
+            Atari's 1979 <em>Stella Programmer's Guide</em>.
+          </p>
           <p class="sub"><a href="https://github.com/retroverse-studios/cartwright/blob/main/ACKNOWLEDGEMENTS.md">Read the full credits and a short history of the scene.</a></p>
         </section>
 
@@ -511,6 +604,84 @@
     </div>
 
     <script type="module">
+      // Hero screenshot carousel: cycles through tabs automatically unless paused, hovered, or reduced motion is preferred.
+      {
+        const showcase = document.getElementById('hero-showcase');
+        const tabs = [...document.querySelectorAll('.shot-tab')];
+        const slides = [...document.querySelectorAll('.shot-stage img')];
+        const pauseBtn = document.getElementById('hero-pause');
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        let current = 0;
+        let paused = reducedMotion;
+        let hovering = false;
+        let timer = null;
+
+        const show = (index) => {
+          current = (index + slides.length) % slides.length;
+          slides.forEach((img, i) => img.classList.toggle('active', i === current));
+          tabs.forEach((btn, i) => {
+            const on = i === current;
+            btn.setAttribute('aria-selected', String(on));
+            btn.tabIndex = on ? 0 : -1;
+          });
+        };
+
+        const syncPause = () => {
+          if (!pauseBtn) return;
+          pauseBtn.setAttribute('aria-pressed', String(paused));
+          pauseBtn.textContent = paused ? 'Play' : 'Pause';
+        };
+
+        const schedule = () => {
+          clearInterval(timer);
+          if (!paused && !hovering && !document.hidden) {
+            timer = setInterval(() => show(current + 1), 5000);
+          }
+        };
+
+        tabs.forEach((btn, i) => {
+          btn.addEventListener('click', () => {
+            show(i);
+            paused = true;
+            syncPause();
+            schedule();
+          });
+          btn.addEventListener('keydown', (e) => {
+            let next = null;
+            if (e.key === 'ArrowRight') next = (i + 1) % tabs.length;
+            else if (e.key === 'ArrowLeft') next = (i - 1 + tabs.length) % tabs.length;
+            else if (e.key === 'Home') next = 0;
+            else if (e.key === 'End') next = tabs.length - 1;
+            if (next === null) return;
+            e.preventDefault();
+            show(next);
+            paused = true;
+            syncPause();
+            schedule();
+            tabs[next].focus();
+          });
+        });
+
+        pauseBtn?.addEventListener('click', () => {
+          paused = !paused;
+          syncPause();
+          schedule();
+        });
+
+        showcase?.addEventListener('mouseenter', () => {
+          hovering = true;
+          schedule();
+        });
+        showcase?.addEventListener('mouseleave', () => {
+          hovering = false;
+          schedule();
+        });
+        document.addEventListener('visibilitychange', schedule);
+
+        syncPause();
+        schedule();
+      }
+
       // Fills in the download buttons. downloads.json is written when the site
       // is built, from the newest release, so the links go straight to files.
       import { PLATFORMS, detectPlatform, megabytes, pickDownloads } from './downloads.js';

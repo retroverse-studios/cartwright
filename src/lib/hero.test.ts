@@ -48,5 +48,8 @@ describe('captureGame', () => {
     // The captured frames should not be all identical black.
     const nonZero = capture.moments[0].pixels.some((p) => (p & 0x00ffffff) !== 0);
     expect(nonZero).toBe(true);
+    // Every frame buffer must be distinct so postMessage transferables never collide.
+    const buffers = [...capture.moments.map((f) => f.pixels.buffer), ...capture.clip.map((f) => f.pixels.buffer)];
+    expect(new Set(buffers).size).toBe(buffers.length);
   });
 });
