@@ -14,8 +14,10 @@ self.onmessage = async (event: MessageEvent<Request>) => {
     if (req.action === 'capture') {
       const capture = await captureGame(req.rom, req.titled);
       const transfer: Transferable[] = [
-        ...capture.moments.map((f) => f.pixels.buffer),
-        ...capture.clip.map((f) => f.pixels.buffer),
+        ...new Set([
+          ...capture.moments.map((f) => f.pixels.buffer),
+          ...capture.clip.map((f) => f.pixels.buffer),
+        ]),
       ];
       post({ id: req.id, ok: true, capture }, transfer);
     } else {

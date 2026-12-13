@@ -36,8 +36,10 @@ export async function captureGame(rom: Uint8Array, titled: boolean): Promise<Cap
       game.hold(PATH[(frame / LEG) % PATH.length]);
     }
     const f = game.runFrames(1);
-    if (frame % 60 === 30) moments.push(f);
-    if (frame >= 60 && frame < 240 && frame % 2 === 0) clip.push(f);
+    const inMoment = frame % 60 === 30;
+    const inClip = frame >= 60 && frame < 240 && frame % 2 === 0;
+    if (inMoment) moments.push(f);
+    if (inClip) clip.push(inMoment ? { width: f.width, height: f.height, pixels: f.pixels.slice() } : f);
   }
   return { moments, clip };
 }
