@@ -10,6 +10,7 @@
 // advice does not mention one.
 import { nextSizeUp, setCartridge, sizeName, type CartridgeSize } from './cartridge';
 import { generate } from './codegen';
+import { partsIn, type Layout, type Part } from './codegen/layout';
 import type { Language } from './language';
 import type { Project } from './project';
 import type { BankSpace, BuildResult, TooBig } from './toolchain';
@@ -97,6 +98,31 @@ movemonsters
  return`;
 
 // ---------------------------------------------- the Sprites, Screen and Rules game
+
+const PART_NAMES: Record<Part, string> = { title: 'the title screen', tune: 'the tune', screens: 'the extra screens', rules: 'the rules' };
+
+const listed = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`);
+
+/**
+ * Where the parts of a built game went, in a sentence: "The title screen is
+ * in bank 2. The tune and the rules are in bank 3." Empty when nothing moved
+ * out of bank 1.
+ */
+export function describeLayout(layout: Layout): string {
+  const banks = [...new Set(Object.values(layout.banks))].sort((a, b) => a - b);
+  return banks
+    .map((bank) => {
+      const parts = partsIn(layout, bank, Object.keys(layout.banks) as Part[]).map((part) => PART_NAMES[part]);
+      const text = listed(parts);
+      return `${text[0].toUpperCase()}${text.slice(1)} ${parts.length > 1 || parts[0] === PART_NAMES.screens || parts[0] === PART_NAMES.rules ? 'are' : 'is'} in bank ${bank}.`;
+    })
+    .join(' ');
+}
+
+/** The parts of a game kept in a bank of the layout. Bank 1 holds whatever did not move. */
+export function partsInBank(layout: Layout, bank: number, has: Part[]): Part[] {
+  return partsIn(layout, bank === 0 ? 1 : bank, has);
+}
 
 /** Room in the bank that holds the program itself: bank 1, or the whole of a 4K cartridge. */
 export function programSpace(space: BankSpace[]): BankSpace | null {

@@ -27,12 +27,16 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
     usesRandom,
     usesGoalRandom,
     music,
+    title,
+    offer,
+    usesSound,
   } = plan;
-  const { say, emitCopy, emitPlayfield, emitRuleBody } = em;
+  const { say, emitCopy, emitPlayfield, emitRuleBody, into } = em;
 
   emitTitleTables(plan, em);
 
   if (manyScreens) {
+    into('screens');
     const gameColors = {
       bg: basicHex(project.backgroundColor),
       pf: basicHex(project.playfieldColor),
@@ -40,28 +44,33 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
       p1: hasEnemy ? basicHex(project.enemy.sprite.color) : undefined,
     };
     screens.forEach((rows, i) => {
-      if (fine) emitCopy(`screen${i}`, `screenpicture${i}`, backgroundBytes(rows.slice(0, grid.rows)), gameColors);
+      if (fine) emitCopy(`screen${i}`, `screenpicture${i}`, backgroundBytes(rows.slice(0, grid.rows)), gameColors, [undefined]);
       else {
         say(` rem Screen ${i + 1}.`);
         say(`screen${i}`);
         emitPlayfield(rows);
-        say(' return');
+        say(` ${em.back([undefined])}`);
         say();
       }
     });
+    into();
   }
 
+  // The rules reach this and the lists of places, so they go where the rules are.
+  into('rules');
   if (noLivesRules.length && usesLoseLife) {
     say('outoflives');
     for (const rule of noLivesRules) emitRuleBody(rule);
-    say(' return');
+    say(` ${em.back()}`);
     say();
   }
+  into();
 
   if (walls) {
     say(' rem ---- Is there a wall where the sprite wants to go? ----');
     say(` rem Each playfield block is 4 pixels wide and ${grid.unit} units tall. A sprite only`);
     say(' rem ever enters one new column or row per step, so only that edge is checked.');
+    const back = em.back();
     const narrow: Record<Direction, string> = {
       left: 'collast = colfirst',
       right: 'colfirst = collast',
@@ -71,7 +80,7 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
     for (const [direction, keep] of Object.entries(narrow)) {
       say(`wall${direction}`);
       say(' gosub wallrange');
-      say(' if blocked = 2 then blocked = 0 : return');
+      say(` if blocked = 2 then blocked = 0 : ${back}`);
       say(` ${keep}`);
       say(' goto wallscan');
     }
@@ -83,22 +92,22 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
       say(' temp4 = scancol / 8 : temp4 = temp4 + temp3');
       say(' temp5 = colbit[scancol]');
       say(' temp5 = temp5 & pfbytes[temp4]');
-      say(' if temp5 then blocked = 1 : return');
+      say(` if temp5 then blocked = 1 : ${back}`);
     } else {
       say(' for scancol = colfirst to collast');
-      say(' if pfread(scancol, scanrow) then blocked = 1 : return');
+      say(` if pfread(scancol, scanrow) then blocked = 1 : ${back}`);
     }
     say(' next');
     say(' next');
-    say(' return');
+    say(` ${back}`);
     say();
     say(' rem Which blocks would the sprite cover? blocked = 2 means it is off the playfield.');
     say('wallrange');
     say(' blocked = 2');
-    say(' if wantx < 10 then return');
+    say(` if wantx < 10 then ${back}`);
     say(' colfirst = 0');
     say(' if wantx > 16 then colfirst = wantx - 17 : colfirst = colfirst / 4');
-    say(` if colfirst > ${PLAYFIELD_WIDTH - 1} then return`);
+    say(` if colfirst > ${PLAYFIELD_WIDTH - 1} then ${back}`);
     say(' collast = wantx - 10 : collast = collast / 4');
     say(` if collast > ${PLAYFIELD_WIDTH - 1} then collast = ${PLAYFIELD_WIDTH - 1}`);
     if (grid.unit === 8) {
@@ -110,7 +119,7 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
     }
     say(` if rowlast > ${grid.rows - 1} then rowlast = ${grid.rows - 1}`);
     say(' blocked = 0');
-    say(' return');
+    say(` ${back}`);
     say();
   }
 
@@ -140,9 +149,25 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
   }
 
   if (music) {
+    into('tune');
+    if (em.tune && em.tune.mode !== 'inline') {
+      const back = em.back(em.tune.callers);
+      say(` rem ---- The tune, from the game${title ? ' or the title screen' : ''} ----`);
+      say('playtune');
+      if (offer.music) {
+        say(' if musicoff = 0 then goto tuneon');
+        say(` AUDV1 = 0${usesSound ? ' : if soundleft = 0 then AUDV0 = 0' : ' : AUDV0 = 0'}`);
+        say(` ${back}`);
+        say('tuneon');
+      }
+      for (const line of music.everyFrame) say(line);
+      say(` ${back}`);
+      say();
+    }
     say(' rem ---- The tune. One number for each step. ----');
     for (const line of music.tables) say(line);
     say();
+    into();
   }
 
   const spawnPlayfield = manyScreens
@@ -154,6 +179,7 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
     return spawnPoints(project.playfield, height, fallback, grid.unit, yMax);
   };
 
+  into('rules');
   if (usesRandom) {
     const points = safeSpawns(enemyHeight, enemyStart);
     say(` rem Sixteen places ${enemyName} can appear without landing in a wall.`);
@@ -177,4 +203,5 @@ export function emitSubroutinesAndTables(plan: CodegenPlan, em: Emitter) {
     say('end');
     say();
   }
+  into();
 }

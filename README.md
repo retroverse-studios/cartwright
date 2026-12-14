@@ -19,8 +19,9 @@ Draw two sprites, paint a screen, set some rules, press **Play**, and your game
 runs on an emulated 2600 right next to the editor. **Download ROM** gives you a
 real cartridge file, the kind that emulators such as
 [Stella](https://stella-emu.github.io/) and flash cartridges for the original
-console load. It is a standard 4K cartridge, or an 8K one when your game
-outgrows that.
+console load. It is a standard 4K cartridge, or an 8K, 16K or 32K one when
+your game outgrows that, with the title screen, the tune, the extra screens
+and the rules moved into banks of their own.
 
 The 2600 is small, and some ideas will not fit. When that happens Cartwright
 says what ran out, cartridge space, memory or time, and what to do about it.
@@ -89,7 +90,7 @@ app is served under `/app/`.
 ## How it works
 
 ```text
-what you draw ──► batari Basic code ──► batari Basic compiler ──► 4K or 8K ROM ──► emulator
+what you draw ──► batari Basic code ──► batari Basic compiler ──► 4K to 32K ROM ──► emulator
  (project data)    (src/lib/codegen.ts)   (batari-basic, in a worker)          (6502.ts, in a worker)
 ```
 

@@ -2,15 +2,21 @@
 // Node and from a web worker in the browser. The real work is in toolchain.ts.
 import { startHeadless, NTSC_SCANLINES } from './headless';
 import { setCartridge } from './cartridge';
-import { build, type BuildFailure, type BuildResult, type BuildSuccess, type Language, type TooBig } from './toolchain';
+import { kindInfo, type CartridgeKind } from './cartridge';
+import { build, type BuildFailure, type BuildResult, type BuildSuccess, type ExtraFiles, type Language, type TooBig } from './toolchain';
 
-export { build, languageOf, type BankSpace, type Language, type Problem, type TooBig } from './toolchain';
+export { build, languageOf, type BankSpace, type ExtraFiles, type Language, type Problem, type TooBig } from './toolchain';
 export type CompileSuccess = BuildSuccess & {
   timing?: FrameTiming;
-  /** Set when the program was too big for 4K and was built as an 8K cartridge instead. */
+  /** Set when the program was too big for the smallest cartridge and was built as a bigger one. */
   outgrew?: TooBig;
+  /** Which of the programs offered to buildToFit was built, counting from 0. */
+  choice?: number;
 };
-export type CompileFailure = BuildFailure;
+export type CompileFailure = BuildFailure & {
+  /** Which of the programs offered to buildToFit this failure is about. */
+  choice?: number;
+};
 export type CompileResult = CompileSuccess | CompileFailure;
 
 /** Builds a batari Basic program. */
@@ -40,9 +46,9 @@ const DIRECTIONS = ['right', 'down', 'left', 'up'] as const;
  * game's rules run, and rules that all fire in one frame are what make a
  * frame long.
  */
-export async function measureFrames(rom: Uint8Array, frames = 60, play = false): Promise<FrameTiming> {
+export async function measureFrames(rom: Uint8Array, frames = 60, play = false, cartridge: CartridgeKind = 'auto'): Promise<FrameTiming> {
   try {
-    const game = await startHeadless(rom, { recordSound: false });
+    const game = await startHeadless(rom, { recordSound: false, cartridgeType: kindInfo(cartridge).emulator });
     // The first frames are the console and the program starting up.
     game.runFrames(20);
     game.forgetFrames();
@@ -66,16 +72,34 @@ export async function measureFrames(rom: Uint8Array, frames = 60, play = false):
 }
 
 /**
- * Builds a batari Basic program as a 4K cartridge if it fits, and as an 8K one
- * if it does not. For the Sprites, Screen and Rules game, where Cartwright
- * writes the program and so chooses the cartridge.
+ * Builds the first of several programs that fits its cartridge. For the
+ * Sprites, Screen and Rules game, where Cartwright writes the program and so
+ * chooses the cartridge: the same game is written for each size it could be,
+ * smallest first (see codegen/layout.ts).
+ *
+ * Given one program, it tries that as written and then as an 8K cartridge.
+ * A mistake that is not about size stops the search, because a bigger
+ * cartridge would not mend it.
  */
-export function buildToFit(source: string): CompileResult {
-  const first = build(source, 'bas');
-  if (first.ok || !first.tooBig || first.tooBig.cartridge > 4096) return first;
-  const second: CompileResult = build(setCartridge(source, '8k'), 'bas');
-  if (second.ok) second.outgrew = first.tooBig;
-  return second;
+export function buildToFit(source: string, larger?: string[]): CompileResult {
+  const programs = [source, ...(larger ?? [setCartridge(source, '8k')])];
+  let outgrew: TooBig | undefined;
+  let last: CompileResult | undefined;
+  for (let i = 0; i < programs.length; i++) {
+    const result: CompileResult = build(programs[i], 'bas');
+    if (result.ok) {
+      result.choice = i;
+      if (outgrew) result.outgrew = outgrew;
+      return result;
+    }
+    if (!result.tooBig) return result;
+    // Only a program that was too big for 4K had anything to grow out of.
+    if (i === 0 && !larger && result.tooBig.cartridge > 4096) return result;
+    outgrew ??= result.tooBig;
+    result.choice = i;
+    last = result;
+  }
+  return last!;
 }
 
 export interface BuildOptions {
@@ -83,11 +107,18 @@ export interface BuildOptions {
   measure?: boolean;
   /** Move to an 8K cartridge when a batari Basic program is too big for 4K. */
   grow?: boolean;
+  /**
+   * The same game written for bigger cartridges, smallest first, to try in
+   * turn when the program given does not fit. Used with `grow`.
+   */
+  larger?: string[];
+  /** The other files of an assembly program, by name, for its "include" lines. */
+  files?: ExtraFiles;
 }
 
 /** Builds, and measures the frames if asked to. */
 export async function buildAndMeasure(source: string, language: Language, options: BuildOptions = {}): Promise<CompileResult> {
-  const result: CompileResult = options.grow && language === 'bas' ? buildToFit(source) : build(source, language);
-  if (result.ok && options.measure) result.timing = await measureFrames(result.rom);
+  const result: CompileResult = options.grow && language === 'bas' ? buildToFit(source, options.larger) : build(source, language, options.files);
+  if (result.ok && options.measure) result.timing = await measureFrames(result.rom, 60, false, result.cartridge);
   return result;
 }

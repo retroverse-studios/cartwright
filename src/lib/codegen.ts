@@ -7,6 +7,7 @@ import { licenceNotice } from './licence';
 import { basicHex } from './palette';
 import { GOAL_HEIGHT, type Project } from './project';
 import { createEmitter } from './codegen/emit';
+import { layoutsFor, type Layout } from './codegen/layout';
 import {
   PACE_LADDER,
   SUPERCHIP_VARIABLES,
@@ -68,10 +69,31 @@ export interface GeneratedCode {
   warnings: string[];
 }
 
-export function generate(project: Project): GeneratedCode {
+/** One way of building a game: where its parts go, and the program that puts them there. */
+export interface Candidate {
+  layout: Layout;
+  source: string;
+}
+
+/**
+ * The game as a program for each cartridge it could be built as, smallest
+ * first. The first is what generate() gives. Cartwright builds the first one
+ * the game fits.
+ */
+export function candidates(project: Project): Candidate[] {
+  return layoutsFor(planProject(project)).map((layout) => ({ layout, source: generate(project, layout).source }));
+}
+
+/**
+ * Writes the game as batari Basic. Without a layout it is the smallest
+ * cartridge the game could be: 4K, or 8K with a Superchip for the fine
+ * background.
+ */
+export function generate(project: Project, layout?: Layout): GeneratedCode {
   const plan = planProject(project);
-  const em = createEmitter(plan);
-  const { say, label, emitPlayfield, emitSprite, atEdge, emitStep, emitRuleBody, emitShotFlight, emitEnemyMove } = em;
+  const chosen = layout ?? layoutsFor(plan)[0];
+  const em = createEmitter(plan, chosen);
+  const { say, label, emitPlayfield, emitSprite, atEdge, emitStep, emitRuleBody, emitShotFlight, emitEnemyMove, at, into, bankOf } = em;
   const { player, enemy } = project;
   const {
     fine,
@@ -131,11 +153,19 @@ export function generate(project: Project): GeneratedCode {
     }
   }
   say();
+  const moved = Object.keys(chosen.banks).length > 0;
   if (fine) {
     say(` rem The fine background: ${grid.pfres} rows (${grid.rows} show) kept in a Superchip, the memory chip`);
-    say(' rem on an 8K cartridge. It also frees var0 to var47 for the game.');
-    say(' set romsize 8kSC');
+    say(` rem on ${chosen.size === '8k' ? 'an 8K' : `a ${chosen.size.toUpperCase()}`} cartridge. It also frees var0 to var47 for the game.`);
+    say(` set romsize ${chosen.size}SC`);
     say(` const pfres = ${grid.pfres}`);
+  } else if (chosen.size !== '4k') {
+    say(` rem ${chosen.size === '8k' ? 'An 8K' : `A ${chosen.size.toUpperCase()}`} cartridge: ${chosen.size === '8k' ? 'two' : chosen.size === '16k' ? 'four' : 'eight'} banks of 4K. The console sees one at a time.`);
+    say(` set romsize ${chosen.size}`);
+  }
+  if (moved) {
+    say(' rem Bank 1 holds the main loop. A "goto" or "gosub" that ends in "bank2" reaches');
+    say(' rem a part kept in another bank, and "return" comes back to this one.');
   }
   if (!gaps) {
     say(' rem Draw the background without a gap between rows (uses up missile 0).');
@@ -188,7 +218,7 @@ export function generate(project: Project): GeneratedCode {
   if (enemyShoots) say(' eshotdir = 0 : missile1y = 200');
   if (manyScreens) {
     say(' rem Every game starts on the first screen.');
-    say(' screennow = 0 : gosub screen0');
+    say(` screennow = 0 : gosub ${at('screen0', 'screens')}`);
   }
   if (changesPace) {
     const chosen = PACE_LADDER.indexOf(enemy.pace);
@@ -249,18 +279,22 @@ export function generate(project: Project): GeneratedCode {
     say('sounddone');
     say();
   }
-  if (music && title) {
-    say(' gosub playtune');
+  if (music && em.tune?.mode === 'main') {
+    say(` gosub ${at('playtune', 'tune')}`);
     say();
-  } else if (music) {
+  } else if (music && em.tune?.mode === 'inline') {
     for (const line of music.everyFrame) say(line);
     say();
   }
   if (usesGameOver) {
     say(' rem ---- Game over: freeze until fire is pressed ----');
     say(' if gameisover = 0 then goto playing');
+    if (em.tune?.mode === 'rules') {
+      say(' rem The rules play the tune, and a finished game runs no rules.');
+      say(` gosub ${at('playtune', 'tune')}`);
+    }
     say(' if overwait > 0 then overwait = overwait - 1 : goto draw');
-    say(` if joy0fire then goto ${title ? 'title' : 'restart'}`);
+    say(` if joy0fire then goto ${title ? at('title', 'title') : 'restart'}`);
     say(' goto draw');
     say('playing');
     say();
@@ -311,6 +345,20 @@ export function generate(project: Project): GeneratedCode {
   }
 
   // ---- Rules (check shot hits before moving shots / testing wall hits) ----
+  const rulesMoved = bankOf('rules') !== 1;
+  if (rulesMoved) {
+    say(` rem ---- The rules are in bank ${bankOf('rules')} ----`);
+    say(` gosub ${at('rules', 'rules')}`);
+    say();
+    into('rules');
+    say(' rem ---- The rules: run once a frame, from the main loop ----');
+    say('rules');
+    if (em.tune?.mode === 'rules') {
+      say(' rem The tune is in this bank too, so it is played from here.');
+      say(' gosub playtune');
+      say();
+    }
+  }
   if (shotRules.length) {
     say(' rem A shot that hits is used up.');
     say(' if shotdir = 0 then goto shothitdone');
@@ -431,11 +479,22 @@ export function generate(project: Project): GeneratedCode {
     say('timersdone');
     say();
   }
+  if (rulesMoved) {
+    say(` ${em.back([undefined])}`);
+    say();
+    into();
+  }
   if (manyScreens) {
     say(' rem Put up the next screen when a rule asked for it.');
     say(' if newscreen = 0 then goto screendone');
     say(' newscreen = 0');
-    screens.forEach((_, i) => say(` if screennow = ${i} then gosub screen${i}`));
+    if (fine) {
+      say(' rem Show this frame first. Copying a picture takes most of the time between two');
+      say(' rem frames, and the moves and rules above have already used their share.');
+      say(` COLUBK = ${basicHex(project.backgroundColor)} : COLUPF = ${basicHex(project.playfieldColor)} : COLUP0 = ${basicHex(player.sprite.color)}${hasEnemy ? ` : COLUP1 = ${basicHex(enemy.sprite.color)}` : ''}`);
+      say(' drawscreen');
+    }
+    screens.forEach((_, i) => say(` if screennow = ${i} then gosub ${at(`screen${i}`, 'screens')}`));
     say('screendone');
     say();
   }
@@ -448,7 +507,7 @@ export function generate(project: Project): GeneratedCode {
   emitSubroutinesAndTables(plan, em);
 
   return {
-    source: em.lines.join('\n'),
+    source: em.source(),
     spriteHeight: playerHeight,
     enemyHeight,
     variablesUsed: plan.names.length,

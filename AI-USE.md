@@ -6,8 +6,9 @@ This page is here so they can decide with the facts in front of them.
 ## What generative AI models did
 
 - Wrote most of Cartwright's code: the editors, the code that turns your
-  sprites, screens and rules into a batari Basic program, the Code tab, the
-  Music tab, the desktop app and the website.
+  sprites, screens and rules into a batari Basic program, the Code tab and
+  its example and starting programs, the Music tab, the Learn tab, the
+  desktop app and the website.
 - Wrote most of the automated tests.
 - Drafted the help text, the README, the credits page and the landing page.
 - Explained 2600 facts while the work was done, looked up from the batari
@@ -32,7 +33,7 @@ batari Basic. They are listed, with their authors and licences, in
 
 ## How the work is checked
 
-- More than 200 automated tests build games with the real compiler and run
+- More than 300 automated tests build games with the real compiler and run
   them in the emulator. They check that the games build, that every frame is
   exactly 262 TV lines, and that sprites, shots, scores and sounds do what the
   rules say.

@@ -61,7 +61,9 @@ function getWorker(): Worker {
  * Builds a cartridge from batari Basic or assembly language. With `measure`,
  * it also runs the result for about a second and reports how long its TV
  * frames are. With `grow`, a batari Basic program too big for a 4K cartridge
- * is built as an 8K one.
+ * is built as an 8K one. `larger` is the same game written for bigger
+ * cartridges, each tried in turn when the one before is too big. `files` are
+ * an assembly program's other files, by name.
  */
 export function compileInWorker(source: string, language: Language = 'bas', options: BuildOptions = {}): Promise<CompileResult> {
   const id = nextId++;

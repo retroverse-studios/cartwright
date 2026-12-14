@@ -225,9 +225,9 @@ function toScreen(frame: LineRecord[]): CapturedScreen | null {
   };
 }
 
-export async function captureLook(rom: Uint8Array, options: { frames?: number } = {}): Promise<Look> {
+export async function captureLook(rom: Uint8Array, options: { frames?: number; cartridgeType?: string } = {}): Promise<Look> {
   const frames = options.frames ?? 600;
-  const machine = await createConsole(rom);
+  const machine = await createConsole(rom, options.cartridgeType);
   const chip = videoChip(machine);
 
   // Remember the last value the program sent to each video register.

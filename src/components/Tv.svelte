@@ -24,9 +24,9 @@
     };
   });
 
-  export async function play(rom: Uint8Array, { focus = true }: { focus?: boolean } = {}) {
+  export async function play(rom: Uint8Array, { focus = true, cartridgeType }: { focus?: boolean; cartridgeType?: string } = {}) {
     if (!emulator) throw new Error('The emulator is not ready yet.');
-    await emulator.play(rom);
+    await emulator.play(rom, cartridgeType);
     emulator.setDifficulty(0, left);
     emulator.setDifficulty(1, right);
     running = true;

@@ -3,13 +3,17 @@
 import { captureLook, type Look } from './capture';
 import { canDisassemble, disassemble, type Disassembly } from './disasm';
 import type { ListingLine } from './listing';
-import { describeCartridge } from './machine';
+import { describeCartridgeType, detectCartridge } from './machine';
 
 export interface Analysis {
   name: string;
   size: number;
   /** For example "plain 4k". */
   cartridge: string;
+  /** The emulator's name for the kind of cartridge it was read and run as. */
+  cartridgeType: string;
+  /** True when the person said what kind it is, and false when Cartwright worked it out. */
+  chosen: boolean;
   listing: ListingLine[];
   /** Plain sentences about what the program does, worked out without AI. */
   facts: string[];
@@ -61,31 +65,46 @@ export function describe(d: Disassembly, size: number): string[] {
       `, with ${d.dataBytes.toLocaleString()} bytes of data (pictures and tables)` +
       (d.unusedBytes ? ` and about ${d.unusedBytes.toLocaleString()} of ${size.toLocaleString()} bytes unused.` : '.'),
   );
-  if (d.banks > 1) {
+  if (d.sliced) {
+    facts.push(
+      `The cartridge has ${d.banks} slices of ${d.pieceBytes / 1024}K. The last one is always in view and holds the start of the program. The others are swapped in below it, so each is listed as it looks there, and a call from the last slice is followed into every other slice, because the file does not say which one is in view at the time.`,
+    );
+  } else if (d.banks > 1) {
     facts.push(`The cartridge has ${d.banks} banks of 4K that it switches between. Each bank is listed separately, and jumps from one bank to another are not followed.`);
   }
   return facts;
 }
 
-export async function analyzeRom(rom: Uint8Array, name: string): Promise<Analysis> {
+/**
+ * Studies a cartridge file. `chosenType` is the emulator's name for the kind
+ * of cartridge when the person has said what it is; left out, the kind is
+ * worked out from the file.
+ */
+export async function analyzeRom(rom: Uint8Array, name: string, chosenType = ''): Promise<Analysis> {
   const problems: string[] = [];
   let listing: ListingLine[] = [];
   let facts: string[] = [];
+  const cartridgeType = chosenType || detectCartridge(rom);
 
-  if (canDisassemble(rom)) {
-    const d = disassemble(rom);
+  if (cartridgeType === 'unknown') {
+    problems.push(
+      `Cartwright could not tell what kind of cartridge this is from a file of ${rom.length.toLocaleString()} bytes. If you know, choose it under "Kind of cartridge". A 3E cartridge, for one, can be many sizes and looks like nothing else.`,
+    );
+  }
+  if (canDisassemble(rom, cartridgeType)) {
+    const d = disassemble(rom, cartridgeType);
     listing = d.lines;
     facts = describe(d, rom.length);
   } else {
-    problems.push(`A file of ${rom.length.toLocaleString()} bytes is not a cartridge size Cartwright can list as assembly (2K, 4K, or a multiple of 4K up to 64K).`);
+    problems.push(`A file of ${rom.length.toLocaleString()} bytes is not a cartridge size Cartwright can list as assembly (2K, 4K, or a multiple of 4K up to 64K; a 3E cartridge can be any multiple of 2K).`);
   }
 
   let look: Look | null = null;
   try {
-    look = await captureLook(rom);
+    look = await captureLook(rom, { cartridgeType: cartridgeType === 'unknown' ? undefined : chosenType || undefined });
   } catch (error) {
     problems.push(`The emulator could not run this file, so there is nothing to show of what it draws. (${(error as Error).message ?? error})`);
   }
 
-  return { name, size: rom.length, cartridge: describeCartridge(rom), listing, facts, look, problems };
+  return { name, size: rom.length, cartridge: describeCartridgeType(cartridgeType), cartridgeType, chosen: chosenType !== '', listing, facts, look, problems };
 }

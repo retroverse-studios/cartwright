@@ -5,6 +5,7 @@
   import BlockCanvas from './BlockCanvas.svelte';
   import { AiError } from '../lib/ai';
   import { explainProgram } from '../lib/ai/explain';
+  import { KINDS } from '../lib/cartridge';
   import { spawnPoints, spriteHeight, spriteHitsWall, yMaxFor } from '../lib/codegen';
   import { analyzeInWorker, terminateLearnWorker, type Analysis } from '../lib/learn';
   import type { CapturedSprite } from '../lib/learn/capture';
@@ -16,7 +17,7 @@
   interface Props {
     project: Project;
     /** Runs a cartridge in the Play window. */
-    onplay: (rom: Uint8Array, name: string) => Promise<void>;
+    onplay: (rom: Uint8Array, name: string, cartridgeType?: string) => Promise<void>;
     /** Builds the person's own game and returns its cartridge, or null if it does not build. */
     buildMine: () => Promise<Uint8Array | null>;
   }
@@ -53,7 +54,17 @@
   /** The cartridge being studied, by file name, or '' for the person's own game. */
   let studying = $state('');
 
-  async function study(bytes: Uint8Array, name: string, own = false) {
+  /** The kind of cartridge the person says the file is, by the emulator's name, or '' to work it out. */
+  let chosenKind = $state('');
+
+  /** Reads the same file again as another kind of cartridge. */
+  function studyAs(kind: string) {
+    chosenKind = kind;
+    if (rom && analysis) void study(rom, analysis.name, studying === '', kind);
+  }
+
+  async function study(bytes: Uint8Array, name: string, own = false, kind = '') {
+    chosenKind = kind;
     const mine = ++studyRequest;
     studyController?.abort();
     const ctrl = new AbortController();
@@ -67,7 +78,7 @@
     rom = bytes;
     busy = true;
     try {
-      const result = await analyzeInWorker(bytes, name, ctrl.signal);
+      const result = await analyzeInWorker(bytes, name, ctrl.signal, kind);
       if (mine !== studyRequest) return;
       analysis = result;
     } catch (e) {
@@ -252,9 +263,21 @@
   <section>
     <div class="head">
       <h3>{analysis.name}</h3>
-      <button type="button" class="small" onclick={() => rom && onplay(rom, analysis!.name)}>Play it</button>
+      <button type="button" class="small" onclick={() => rom && onplay(rom, analysis!.name, analysis!.chosen ? analysis!.cartridgeType : undefined)}>Play it</button>
     </div>
-    <p class="muted">{analysis.size.toLocaleString()} bytes, {analysis.cartridge}.</p>
+    <p class="muted">
+      {analysis.size.toLocaleString()} bytes, {analysis.cartridge}{analysis.chosen ? ' (your choice)' : ''}.
+      <label class="kind">
+        Kind of cartridge
+        <select value={chosenKind} onchange={(e) => studyAs(e.currentTarget.value)} disabled={busy}>
+          <option value="">Work it out from the file</option>
+          {#each KINDS.filter((k) => k.kind !== 'auto' && k.fits(analysis!.size)) as k}
+            <option value={k.emulator}>{k.label}</option>
+          {/each}
+        </select>
+      </label>
+      <span>Cartwright guesses the kind from the file's size and contents. If the game does not run, or the listing looks wrong, say what it is.</span>
+    </p>
     {#each analysis.problems as problem}
       <p class="notice">{problem}</p>
     {/each}
@@ -439,6 +462,13 @@
   h3 {
     margin: 0;
     font-size: 15px;
+  }
+  .kind {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0 8px;
+    color: var(--text);
   }
   .head {
     display: flex;

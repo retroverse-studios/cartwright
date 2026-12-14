@@ -5,11 +5,16 @@
   import { FIT_HELP } from '../lib/fit';
   import type { PlayStatus, TvHandle } from '../lib/stores/project.svelte';
 
+  /** "an 8K", "a 16K". */
+  const an = (size: string) => `${size.startsWith('8') ? 'an' : 'a'} ${size}`;
+
   type GeneratedState = ({ ok: true } & GeneratedCode) | { ok: false; message: string };
 
   interface Props {
     status: PlayStatus;
     generated: GeneratedState;
+    /** The program that was built, which differs from the plain one when parts moved to other banks. */
+    shownSource: string;
     autoUpdate: boolean;
     slowFrame: number;
     fileNote: string;
@@ -22,6 +27,7 @@
   let {
     status,
     generated,
+    shownSource,
     autoUpdate = $bindable(),
     slowFrame,
     fileNote,
@@ -101,8 +107,9 @@
     {/if}
     {#if status.outgrew > 0}
       <p class="notice">
-        This game is {status.outgrew.toLocaleString()} bytes too big for a 4K cartridge, so Cartwright made
-        it an {sizeName(status.cartridge)} one. It plays the same.
+        This game is {status.outgrew.toLocaleString()} bytes too big for {an(sizeName(status.outgrewSize))} cartridge{status.outgrewSize > 4096 ? ' with everything in one bank' : ''},
+        so Cartwright made it {an(sizeName(status.cartridge))} one{status.cartridge === status.outgrewSize ? ' with its parts in different banks' : ''}. It plays the same.
+        {status.moved}
         <button type="button" class="more" onclick={() => onhelp(FIT_HELP)}>What does that mean?</button>
       </p>
     {/if}
@@ -136,7 +143,7 @@
     <details class="code">
       <summary>See the code Cartwright wrote</summary>
       <p class="help">This is batari Basic, a simple language for the 2600. Cartwright writes it for you from what you draw and the rules you set. Reading it is a good way to learn.</p>
-      <pre>{generated.source}</pre>
+      <pre>{shownSource || generated.source}</pre>
     </details>
   {/if}
 </section>

@@ -55,20 +55,171 @@ const isComment = (line: string) => {
 /**
  * Returns the program asking for a cartridge of the given size. An existing
  * "set romsize" line is changed where it stands. Otherwise a new line goes in
- * above the first line of the program that is not a comment.
+ * above the first line of the program that is not a comment. `extraMemory`
+ * adds or removes the Superchip; left out, the program keeps what it had.
  */
-export function setCartridge(source: string, size: CartridgeSize): string {
+export function setCartridge(source: string, size: CartridgeSize, extraMemory?: boolean): string {
   const lines = source.split('\n');
   const at = lines.findIndex((line) => SIZE_LINE.test(line));
+  // Extra memory only exists on cartridges of 8K and up.
+  const chip = (had: boolean) => ((extraMemory ?? had) && BYTES[size] >= 8192 ? 'SC' : '');
   if (at >= 0) {
-    // Extra memory only exists on cartridges of 8K and up.
-    lines[at] = lines[at].replace(SIZE_LINE, (_all, indent: string, _old: string, sc?: string) => {
-      const keep = sc && BYTES[size] >= 8192 ? 'SC' : '';
-      return `${indent || ' '}set romsize ${size}${keep}`;
-    });
+    lines[at] = lines[at].replace(SIZE_LINE, (_all, indent: string, _old: string, sc?: string) => `${indent || ' '}set romsize ${size}${chip(Boolean(sc))}`);
     return lines.join('\n');
   }
   const first = lines.findIndex((line) => !isComment(line));
-  lines.splice(first < 0 ? lines.length : first, 0, ` set romsize ${size}`);
+  lines.splice(first < 0 ? lines.length : first, 0, ` set romsize ${size}${chip(false)}`);
   return lines.join('\n');
+}
+
+// ------------------------------------------------- kinds of cartridge, for assembly
+//
+// batari Basic knows three ways to switch banks and picks one from the size.
+// An assembly program can use any scheme, and several cannot be told apart
+// from the finished cartridge file. So the program says which it is, on a
+// comment line of Cartwright's own:
+//
+//   ; cartridge: 3E
+//
+// The line changes nothing in the cartridge. It tells Cartwright's emulator
+// which chip to pretend is on the board, and which sizes to accept. The facts
+// about each scheme are from Kevin Horton's "Cart Information" guide, checked
+// against the 6502.ts emulator Cartwright carries.
+
+export type CartridgeKind = 'auto' | '2k' | '4k' | 'f8' | 'f6' | 'f4' | 'e0' | '3f' | '3e';
+
+export interface KindInfo {
+  kind: CartridgeKind;
+  /** What the dial shows. */
+  label: string;
+  /** One sentence on what it is and how the banks are switched. */
+  about: string;
+  /** How to say the sizes it comes in. */
+  sizes: string;
+  /** Whether a cartridge of this many bytes can be this kind. */
+  fits: (bytes: number) => boolean;
+  /** The size of one switched piece, in bytes. */
+  slice: number;
+  /** The name the 6502.ts emulator gives it. Empty for "work it out from the file". */
+  emulator: string;
+}
+
+const exactly = (bytes: number) => (n: number) => n === bytes;
+
+export const KINDS: KindInfo[] = [
+  {
+    kind: 'auto',
+    label: 'Work it out',
+    about: 'Cartwright looks at the size of the cartridge and guesses, as emulators do. Right for 2K, 4K and the Atari schemes.',
+    sizes: '2K, 4K, 8K, 16K or 32K',
+    fits: (n) => [2048, 4096, 8192, 16384, 32768].includes(n),
+    slice: 4096,
+    emulator: '',
+  },
+  { kind: '2k', label: '2K', about: 'One piece of 2K with no bank switching.', sizes: '2K', fits: exactly(2048), slice: 2048, emulator: 'vanilla_2k' },
+  { kind: '4k', label: '4K', about: 'One piece of 4K with no bank switching. All the console can see at once.', sizes: '4K', fits: exactly(4096), slice: 4096, emulator: 'vanilla_4k' },
+  {
+    kind: 'f8',
+    label: 'F8 (8K)',
+    about: "Atari's 8K scheme: two banks of 4K. Touching $1FF8 brings in the first and $1FF9 the second.",
+    sizes: '8K',
+    fits: exactly(8192),
+    slice: 4096,
+    emulator: 'bankswitch_8k_F8',
+  },
+  {
+    kind: 'f6',
+    label: 'F6 (16K)',
+    about: "Atari's 16K scheme: four banks of 4K, brought in by touching $1FF6 to $1FF9.",
+    sizes: '16K',
+    fits: exactly(16384),
+    slice: 4096,
+    emulator: 'bankswitch_16k_F6',
+  },
+  {
+    kind: 'f4',
+    label: 'F4 (32K)',
+    about: "Atari's 32K scheme: eight banks of 4K, brought in by touching $1FF4 to $1FFB.",
+    sizes: '32K',
+    fits: exactly(32768),
+    slice: 4096,
+    emulator: 'bankswitch_32k_F4',
+  },
+  {
+    kind: 'e0',
+    label: 'E0 (8K)',
+    about: "Parker Brothers' scheme: eight slices of 1K. Three of the four 1K windows can each show any slice, and the last window always shows the last slice.",
+    sizes: '8K',
+    fits: exactly(8192),
+    slice: 1024,
+    emulator: 'bankswitch_8k_E0',
+  },
+  {
+    kind: '3f',
+    label: '3F (8K)',
+    about: "Tigervision's scheme: slices of 2K. Storing a number at $3F puts that slice in the lower half, and the upper half always shows the last slice.",
+    sizes: '8K',
+    fits: exactly(8192),
+    slice: 2048,
+    emulator: 'bankswitch_8k_3F',
+  },
+  {
+    kind: '3e',
+    label: '3E (up to 512K)',
+    about: '3F with memory added: storing a number at $3F picks a 2K slice of the cartridge, and storing one at $3E puts 1K of extra memory there in its place. The upper half always shows the last slice.',
+    sizes: 'any number of 2K slices from 8K to 512K',
+    fits: (n) => n >= 8192 && n <= 512 * 1024 && n % 2048 === 0,
+    slice: 2048,
+    emulator: 'bankswitch_3E',
+  },
+];
+
+export const kindInfo = (kind: CartridgeKind): KindInfo => KINDS.find((k) => k.kind === kind) ?? KINDS[0];
+
+/** "; cartridge: 3E", with or without the colon, on a line of its own. */
+const KIND_LINE = /^(\s*);+\s*cartridge\s*[:=]?\s*([A-Za-z0-9]+)\s*$/i;
+
+function kindNamed(word: string): CartridgeKind | null {
+  const name = word.toLowerCase();
+  const found = KINDS.find((k) => k.kind === name);
+  if (found) return found.kind;
+  // Sizes are understood too: "8k" means the Atari scheme of that size.
+  return ({ '8k': 'f8', '16k': 'f6', '32k': 'f4' } as Record<string, CartridgeKind>)[name] ?? null;
+}
+
+/** The kind of cartridge an assembly program says it is, and the line it says so on (0 for none). */
+export function kindOf(source: string): { kind: CartridgeKind; line: number } {
+  const lines = source.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const found = KIND_LINE.exec(lines[i]);
+    const kind = found ? kindNamed(found[2]) : null;
+    if (kind) return { kind, line: i + 1 };
+  }
+  return { kind: 'auto', line: 0 };
+}
+
+/**
+ * Returns the assembly program saying it is the given kind of cartridge. An
+ * existing line is changed where it stands; a new one goes at the very top.
+ * "Work it out" takes the line away.
+ */
+export function setKind(source: string, kind: CartridgeKind): string {
+  const lines = source.split('\n');
+  const at = lines.findIndex((line) => {
+    const found = KIND_LINE.exec(line);
+    return found !== null && kindNamed(found[2]) !== null;
+  });
+  const text = `; cartridge: ${kind.toUpperCase()}`;
+  if (kind === 'auto') {
+    if (at >= 0) lines.splice(at, 1);
+    return lines.join('\n');
+  }
+  if (at >= 0) lines[at] = text;
+  else lines.unshift(text);
+  return lines.join('\n');
+}
+
+/** "8K", "16K", "24K", "512K": a cartridge's size in words. */
+export function kilobytes(bytes: number): string {
+  return `${Math.round(bytes / 1024)}K`;
 }

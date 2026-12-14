@@ -46,8 +46,11 @@ function getWorker(): Worker {
   return w;
 }
 
-/** Studies a cartridge file: its assembly, a plain-words summary, and what it draws. */
-export function analyzeInWorker(rom: Uint8Array, name: string, signal?: AbortSignal): Promise<Analysis> {
+/**
+ * Studies a cartridge file: its assembly, a plain-words summary, and what it draws.
+ * `cartridgeType` is the emulator's name for the kind of cartridge, when the person has said what it is.
+ */
+export function analyzeInWorker(rom: Uint8Array, name: string, signal?: AbortSignal, cartridgeType = ''): Promise<Analysis> {
   if (signal?.aborted) return Promise.reject(new DOMException('Cancelled.', 'AbortError'));
   // Cancel any earlier in-flight analysis so queued jobs do not starve or time out.
   if (pending.size > 0) stop('Replaced by a newer cartridge.');
@@ -79,6 +82,6 @@ export function analyzeInWorker(rom: Uint8Array, name: string, signal?: AbortSig
     });
     // Transfer a copy's buffer so the caller keeps its own ROM without a double copy.
     const copy = new Uint8Array(rom);
-    w.postMessage({ id, rom: copy, name }, [copy.buffer]);
+    w.postMessage({ id, rom: copy, name, cartridgeType }, [copy.buffer]);
   });
 }

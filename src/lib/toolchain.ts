@@ -19,7 +19,7 @@ import DASM from 'batari-basic/src/third-party/dasm';
 // @ts-expect-error - as above.
 import INCLUDES from 'batari-basic/src/fsContents';
 
-import { cartridgeOf, sizeName } from './cartridge';
+import { cartridgeOf, kilobytes, kindInfo, kindOf, sizeName, type CartridgeKind } from './cartridge';
 import type { Language } from './language';
 
 export { languageOf, type Language } from './language';
@@ -65,7 +65,15 @@ export interface BuildSuccess {
   symbols: string;
   /** For batari Basic, the assembly language it was turned into. */
   assembly: string;
+  /**
+   * The kind of cartridge an assembly program says it is, for the emulator.
+   * 'auto' means the emulator works it out, which is right for batari Basic.
+   */
+  cartridge: CartridgeKind;
 }
+
+/** Other files of an assembly program, by name, for its "include" lines. */
+export type ExtraFiles = Record<string, string>;
 
 export interface BuildFailure {
   ok: false;
@@ -179,7 +187,7 @@ function doesNotFit(tooBig: TooBig, language: Language): BuildFailure {
   const by = tooBig.over > 0 ? `${count(tooBig.over)} ${tooBig.over === 1 ? 'byte' : 'bytes'}` : '';
   let message: string;
   if (language === 'asm') {
-    message = `The code runs ${by ? `${by} ` : ''}past the next "org" line. A 4K cartridge has room for 4,096 bytes, and the last 4 are the start addresses.`;
+    message = `The code runs ${by ? `${by} ` : ''}past the next "org" line. Each "org" starts a piece of the cartridge at a set place, and what comes before it has to end there. On a 4K cartridge that is 4,096 bytes, and the last 4 are the start addresses.`;
   } else if (tooBig.bank > 0) {
     message = by ? `Bank ${tooBig.bank} of the ${cartridge} is ${by} too full.` : `Bank ${tooBig.bank} of the ${cartridge} is full.`;
   } else {
@@ -247,7 +255,22 @@ function assemble(files: Record<string, string>): Assembled {
     return true;
   };
   const tool = start(DASM as ToolFactory, say, say);
-  for (const [name, content] of Object.entries(files)) tool.FS.writeFile(name, content, { encoding: 'utf8' });
+  const folders = new Set<string>();
+  for (const [name, content] of Object.entries(files)) {
+    // A file in a folder: make the folder, and each one above it, first.
+    const parts = name.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      const folder = parts.slice(0, i).join('/');
+      if (folders.has(folder)) continue;
+      folders.add(folder);
+      try {
+        tool.FS.mkdir(folder);
+      } catch {
+        // It is already there.
+      }
+    }
+    tool.FS.writeFile(name, content, { encoding: 'utf8' });
+  }
   result.status = run(tool, ['main.asm', '-f3', '-lmain.lst', '-omain.bin', '-smain.sym']);
   const read = <T>(get: () => T): T | null => {
     try {
@@ -278,19 +301,39 @@ function plainAssemblerMessage(message: string): string {
 /** Cartridge sizes the emulator and real hardware accept without extra chips being named. */
 const ROM_SIZES = [2048, 4096, 8192, 16384, 32768];
 
-function buildAssembly(source: string): BuildResult {
+/**
+ * A file name the assembler can be given. It may sit in a folder or two
+ * ("rooms/hello.inc"), but never reach outside the program: each part starts
+ * with a letter or digit, so ".." and a leading "/" are not names.
+ */
+export const safeFileName = (name: string) =>
+  name.length <= 80 && /^[A-Za-z0-9][A-Za-z0-9._ -]*(\/[A-Za-z0-9][A-Za-z0-9._ -]*){0,2}$/.test(name) && name.toLowerCase() !== 'main.asm';
+
+function buildAssembly(source: string, extra: ExtraFiles = {}): BuildResult {
   const lines = source.split('\n');
-  const out = assemble({ 'main.asm': source, 'vcs.h': INCLUDES['vcs.h'], 'macro.h': INCLUDES['macro.h'] });
+  const { kind } = kindOf(source);
+  const info = kindInfo(kind);
+  // The program's own files come last, so one named vcs.h replaces the one Cartwright carries.
+  const files: Record<string, string> = { 'vcs.h': INCLUDES['vcs.h'], 'macro.h': INCLUDES['macro.h'] };
+  for (const [name, text] of Object.entries(extra)) if (safeFileName(name)) files[name] = text;
+  const out = assemble({ ...files, 'main.asm': source });
   const problems: Problem[] = out.errors.map((e) => ({
     line: e.file === 'main.asm' ? e.line : 0,
-    message: e.file === 'main.asm' ? plainAssemblerMessage(e.message) : `${e.file} line ${e.line}: ${e.message}`,
+    message: e.file === 'main.asm' ? plainAssemblerMessage(e.message) : `${e.file} line ${e.line}: ${plainAssemblerMessage(e.message)}`,
   }));
+  // "include" of a file the program does not have. The assembler says so in its own way.
+  for (const note of out.notes) {
+    const absent = /unable to open (?:file )?['"]?([^'"\s]+)['"]?/i.exec(note);
+    if (!absent) continue;
+    const at = lines.findIndex((line) => /^\s*(include|incbin)\b/i.test(line) && line.includes(absent[1]));
+    problems.push({ line: at + 1, message: `There is no file called "${absent[1]}" in this program. Add it with "Add a file", or check the spelling.` });
+  }
   for (const name of out.missing) {
     const pattern = word(name);
     const found = lines.findIndex((line) => pattern.test(withoutComment(line)));
     problems.push({ line: found + 1, message: `Nothing is called "${name}". Check the spelling, and that it is defined somewhere.` });
   }
-  const inferredCartridge = out.rom && ROM_SIZES.includes(out.rom.length) ? out.rom.length : 4096;
+  const inferredCartridge = out.rom && info.fits(out.rom.length) ? out.rom.length : 4096;
   const tooBig: TooBig = { over: out.overrun, bank: 0, cartridge: inferredCartridge, space: [] };
   if (problems.length) {
     const result = failure('The assembler found a problem.', problems);
@@ -305,12 +348,16 @@ function buildAssembly(source: string): BuildResult {
       notes.length ? notes : [{ line: 0, message: 'It gave no reason. A common cause is a program too big for the space between its "org" lines.' }],
     );
   }
-  if (!ROM_SIZES.includes(out.rom.length)) {
+  if (!info.fits(out.rom.length)) {
+    const came = `It came to ${out.rom.length.toLocaleString('en')} bytes.`;
+    const { line } = kindOf(source);
     return failure('The program built, but it is not the size of a cartridge.', [
-      {
-        line: 0,
-        message: `It came to ${out.rom.length.toLocaleString('en')} bytes. A cartridge is 2,048 or 4,096 bytes. A 4K program starts with "org $f000" and ends with the start address at "org $fffc".`,
-      },
+      kind === 'auto'
+        ? {
+            line: 0,
+            message: `${came} A cartridge is 2K, 4K, 8K, 16K or 32K (4K is 4,096 bytes). A 4K program starts with "org $f000" and ends with the start address at "org $fffc". For another kind of cartridge, choose it under "Cartridge" above the program.`,
+          }
+        : { line, message: `${came} ${info.label.split(' ')[0]} cartridges are ${info.sizes}, and this is ${kilobytes(out.rom.length)}. Check the "org" lines, or choose another kind of cartridge.` },
     ]);
   }
   return {
@@ -322,6 +369,7 @@ function buildAssembly(source: string): BuildResult {
     listing: out.listing,
     symbols: out.symbols,
     assembly: source,
+    cartridge: kind,
   };
 }
 
@@ -561,13 +609,17 @@ function buildBasic(original: string): BuildResult {
     listing: out.listing,
     symbols: out.symbols,
     assembly: halves.filter(Boolean).join('\n'),
+    cartridge: 'auto',
   };
 }
 
-/** Builds a cartridge from source code. Never throws. */
-export function build(source: string, language: Language): BuildResult {
+/**
+ * Builds a cartridge from source code. Never throws. `files` are the other
+ * files of an assembly program, for its "include" lines.
+ */
+export function build(source: string, language: Language, files?: ExtraFiles): BuildResult {
   try {
-    return language === 'asm' ? buildAssembly(source) : buildBasic(source);
+    return language === 'asm' ? buildAssembly(source, files) : buildBasic(source);
   } catch (e) {
     const message = String((e as Error)?.message ?? e).split('\n')[0];
     return failure('The compiler broke while reading this program.', [{ line: 0, message }]);
