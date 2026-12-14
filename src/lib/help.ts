@@ -399,7 +399,7 @@ export const WORDS: Word[] = [
   {
     term: 'Bankswitching',
     meaning:
-      'A trick that lets a cartridge hold more than 4,096 bytes by swapping banks in and out. Cartwright makes a plain 4K cartridge when the game fits, and an 8K one with two banks when it does not.',
+      'A trick that lets a cartridge hold more than 4,096 bytes by swapping banks in and out. Cartwright makes a plain 4K cartridge when the game fits. When it does not, it makes an 8K, 16K or 32K one and puts the title screen, the tune, the extra screens and the rules in banks of their own.',
   },
   {
     term: 'batari Basic',

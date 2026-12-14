@@ -8,14 +8,22 @@ import type { CodegenPlan } from './plan';
 export function emitTitle(plan: CodegenPlan, em: Emitter) {
   const { title, menu, grid, fine, music, usesSound, showLives, usesScore, manyScreens, project } = plan;
   if (!title) return;
-  const { say, emitPlayfield } = em;
+  const { say, emitPlayfield, at, into, bankOf } = em;
   const fg = basicHex(title.color);
   const bg = basicHex(title.backgroundColor);
   const textTop = grid.rows - TEXT_HEIGHT;
+  const moved = bankOf('title') !== 1;
   const arrowsY = (height: number) => textTop * grid.unit + Math.max(0, Math.floor((TEXT_HEIGHT * grid.unit - height) / 2)) + height;
 
   say(' rem ---- Title screen ----');
   for (const line of menu) if (line.variable && line.start) say(` ${line.variable} = ${line.start}`);
+  if (moved) {
+    say(` rem The title screen is in bank ${bankOf('title')}.`);
+    say(` goto ${at('title', 'title')}`);
+    say();
+    into('title');
+    say(' rem ---- Title screen ----');
+  }
   say('title');
   say(' AUDV0 = 0 : AUDV1 = 0');
   if (usesSound) say(' soundleft = 0');
@@ -28,8 +36,16 @@ export function emitTitle(plan: CodegenPlan, em: Emitter) {
   say(' menuheld = 1');
   say(` player0x = 5 : player0y = ${arrowsY(menu.length > 1 ? UP_DOWN_ARROWS.length : 1)}`);
   say(` player1x = 146 : player1y = ${arrowsY(LEFT_RIGHT_ARROWS.length)}`);
+  if (fine) {
+    say(' rem Show a frame first. After a game, this frame has already done its work,');
+    say(' rem and copying the words and the picture needs a whole one.');
+    say(` COLUBK = ${bg} : COLUPF = ${bg} : COLUP0 = ${bg} : COLUP1 = ${bg}`);
+    say(' drawscreen');
+  }
   say(' gosub showmenu');
   if (fine) {
+    say(` COLUBK = ${bg} : COLUPF = ${bg} : COLUP0 = ${bg} : COLUP1 = ${bg}`);
+    say(' drawscreen');
     say(` COLUBK = ${bg} : COLUPF = ${fg} : COLUP0 = ${fg} : COLUP1 = ${fg}`);
     say(' gosub drawtitle');
   }
@@ -38,7 +54,7 @@ export function emitTitle(plan: CodegenPlan, em: Emitter) {
   say(' rem The score from the last game stays on show.');
   say(` scorecolor = ${usesScore ? basicHex(project.scoreColor) : bg}`);
   if (showLives) say(` pfscorecolor = ${bg}`);
-  if (music) say(' gosub playtune');
+  if (music) say(` gosub ${at('playtune', 'tune')}`);
   say(' if switchreset then goto startgame');
   say(' rem Wait for everything to be let go before the next push counts.');
   say(' if menuheld = 0 then goto titleinput');
@@ -98,17 +114,23 @@ export function emitTitle(plan: CodegenPlan, em: Emitter) {
     if (fine) say(' gosub drawgame');
     else emitPlayfield(project.playfield);
   }
+  if (moved) {
+    say(' rem Back to bank 1, where the game is.');
+    say(` goto ${at('restart')}`);
+    into();
+  }
   say();
 }
 
 export function emitTitleTables(plan: CodegenPlan, em: Emitter) {
-  const { title, menu, grid, fine, music, offer, usesSound, manyScreens, hasEnemy, project } = plan;
+  const { title, menu, grid, fine, manyScreens, hasEnemy, project } = plan;
   if (!title) return;
   const { say, emitPlayfield, emitSprite, emitCopy } = em;
   const fg = basicHex(title.color);
   const bg = basicHex(title.backgroundColor);
   const textTop = grid.rows - TEXT_HEIGHT;
   const blank = picture(['........']);
+  em.into('title');
 
   say(' rem ---- The title screen, one picture for each line of the menu ----');
   say('showmenu');
@@ -135,7 +157,7 @@ export function emitTitleTables(plan: CodegenPlan, em: Emitter) {
         wordBytes.push(...backgroundBytes(words));
       } else {
         emitPlayfield([...titlePic, blankRow, ...words]);
-        say(' return');
+        say(` ${em.back()}`);
       }
     });
   });
@@ -148,7 +170,7 @@ export function emitTitleTables(plan: CodegenPlan, em: Emitter) {
     say(' pfw[temp1] = temp2');
     say(' temp4 = temp4 + 1');
     say(' next');
-    say(' return');
+    say(` ${em.back()}`);
     say(' data menutext');
     for (let i = 0; i < wordBytes.length; i += 20) say(' ' + wordBytes.slice(i, i + 20).join(', '));
     say('end');
@@ -163,17 +185,5 @@ export function emitTitleTables(plan: CodegenPlan, em: Emitter) {
       });
     }
   }
-  if (music) {
-    say(' rem ---- The tune, from the game or the title screen ----');
-    say('playtune');
-    if (offer.music) {
-      say(' if musicoff = 0 then goto tuneon');
-      say(` AUDV1 = 0${usesSound ? ' : if soundleft = 0 then AUDV0 = 0' : ' : AUDV0 = 0'}`);
-      say(' return');
-      say('tuneon');
-    }
-    for (const line of music.everyFrame) say(line);
-    say(' return');
-    say();
-  }
+  em.into();
 }

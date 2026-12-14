@@ -1,24 +1,38 @@
 // Reactive project state, debounced persistence, global undo/redo, and ROM build orchestration.
 import { untrack } from 'svelte';
-import { generate } from '../codegen';
+import { candidates, generate, type Candidate } from '../codegen';
+import { kindInfo, sizeName } from '../cartridge';
+import { partsOf, type Part } from '../codegen/layout';
+import { planProject } from '../codegen/plan';
 import type { CompileResult } from '../compile-core';
 import { compileInWorker, playInWorker } from '../compiler';
 import { chooseFile, safeFileName, saveFile } from '../files';
-import { FIT_HELP, measureParts, programSpace } from '../fit';
+import { FIT_HELP, describeLayout, measureParts, partsInBank, programSpace } from '../fit';
 import { blankProject, changeDetail, type Detail, type Project } from '../project';
 import { loadProject, normalize, saveProject } from '../storage';
 
 export type PlayStatus =
   | { kind: 'idle' }
   | { kind: 'building' }
-  | { kind: 'running'; used: number; room: number; cartridge: number; outgrew: number }
+  | {
+      kind: 'running';
+      used: number;
+      room: number;
+      cartridge: number;
+      /** How many bytes too big the game was for the smallest cartridge it could use, or 0. */
+      outgrew: number;
+      /** That smallest cartridge's size in bytes. */
+      outgrewSize: number;
+      /** Where the parts of the game went when they did not all stay in bank 1, as a sentence. */
+      moved: string;
+    }
   | { kind: 'rom'; name: string }
   | { kind: 'code'; name: string }
   | { kind: 'tune'; what: string }
   | { kind: 'error'; message: string; details: string[]; help?: string };
 
 export interface TvHandle {
-  play(rom: Uint8Array, options?: { focus?: boolean }): Promise<void>;
+  play(rom: Uint8Array, options?: { focus?: boolean; cartridgeType?: string }): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -35,6 +49,9 @@ export function createProjectStore() {
   let slowFrame = $state(0);
   let fileNote = $state('');
   let storageWarning = $state('');
+
+  /** The program that was last built, and the plain one it was built in place of. */
+  let built = $state<{ base: string; source: string } | null>(null);
 
   let tv: TvHandle | null = null;
   let playRequest = 0;
@@ -192,13 +209,48 @@ export function createProjectStore() {
     if (mine === timeCheck && timing && timing.longest > 262) slowFrame = timing.longest;
   }
 
-  async function tooBigForAnyCartridge(over: number) {
+  /**
+   * The game as a program for each cartridge it could be, smallest first.
+   * The first is the one shown as "the code Cartwright wrote" until a build
+   * picks another.
+   */
+  function waysToBuild(snapshot: Project): Candidate[] {
+    return candidates(snapshot);
+  }
+
+  /** Builds the first cartridge the game fits. */
+  async function buildGame(ways: Candidate[]): Promise<CompileResult> {
+    return compileInWorker(ways[0].source, 'bas', { grow: true, larger: ways.slice(1).map((c) => c.source) });
+  }
+
+  async function tooBigForAnyCartridge(result: CompileResult & { ok: false }, ways: Candidate[]) {
     const snapshot = $state.snapshot(project) as Project;
-    const parts = await measureParts(snapshot, (source) => compileInWorker(source));
+    // The last cartridge tried, which is the biggest with the parts spread furthest.
+    const tried = ways[result.choice ?? ways.length - 1] ?? ways[ways.length - 1];
+    const over = result.tooBig?.over ?? 0;
+    const bank = result.tooBig?.bank ?? 0;
+    const size = sizeName(result.tooBig?.cartridge ?? 8192);
+    const spread = Object.keys(tried.layout.banks).length > 0;
+    let has: Part[] = [];
+    try {
+      has = partsOf(planProject(snapshot));
+    } catch {
+      // The plan was made once already to get this far.
+    }
+    // Only cutting what the full bank holds will help, so say what that is.
+    const here = partsInBank(tried.layout, bank, has);
+    const measured = await measureParts(snapshot, (source) => compileInWorker(source));
+    const details = measured.filter((p) => here.includes(p.part)).map((p) => p.advice);
+    if (spread && bank <= 1) {
+      details.push('Bank 1 also holds the main loop: the moves, the second sprite and the wall check. A second sprite that stands still, or walls that are not solid, take less.');
+    }
+    if (details.length === 0) details.push('Remove a rule, or make the tune shorter.');
     status = {
       kind: 'error',
-      message: `This game is too big, even for an 8K cartridge${over > 0 ? `, by ${over.toLocaleString()} bytes` : ''}.`,
-      details: parts.length ? parts.map((p) => p.advice) : ['Remove a rule, or make the tune shorter.'],
+      message:
+        `This game is too big, even for ${size === '8K' ? 'an' : 'a'} ${size} cartridge${over > 0 ? `, by ${over.toLocaleString()} bytes` : ''}.` +
+        (spread && bank > 0 ? ` Bank ${bank} is the one that is full.` : ''),
+      details,
       help: FIT_HELP,
     };
   }
@@ -210,15 +262,23 @@ export function createProjectStore() {
       status = { kind: 'error', message: currentGen.message, details: [] };
       return;
     }
-    const source = currentGen.source;
+    let ways: Candidate[];
+    try {
+      ways = waysToBuild($state.snapshot(project) as Project);
+    } catch (e) {
+      status = { kind: 'error', message: String((e as Error).message ?? e), details: [] };
+      return;
+    }
     status = { kind: 'building' };
-    const result = await compileInWorker(source, 'bas', { grow: true });
+    const result = await buildGame(ways);
     if (mine !== playRequest) return;
     if (!result.ok) {
-      if (result.tooBig) await tooBigForAnyCartridge(result.tooBig.over);
+      if (result.tooBig) await tooBigForAnyCartridge(result, ways);
       else status = { kind: 'error', message: result.message, details: result.errors };
       return;
     }
+    const chosen = ways[result.choice ?? 0] ?? ways[0];
+    built = { base: currentGen.source, source: chosen.source };
     lastRom = result.rom;
     lastRomName = project.name;
     try {
@@ -228,7 +288,15 @@ export function createProjectStore() {
       hasPlayed = true;
       const room = result.rom.length > 4096 ? 4096 : result.rom.length;
       const free = programSpace(result.space)?.free ?? result.romBytesFree;
-      status = { kind: 'running', used: room - free, room, cartridge: result.rom.length, outgrew: result.outgrew?.over ?? 0 };
+      status = {
+        kind: 'running',
+        used: room - free,
+        room,
+        cartridge: result.rom.length,
+        outgrew: result.outgrew?.over ?? 0,
+        outgrewSize: result.outgrew?.cartridge ?? 4096,
+        moved: describeLayout(chosen.layout),
+      };
       void checkTime(result.rom);
     } catch (e) {
       if (mine !== playRequest) return;
@@ -257,24 +325,25 @@ export function createProjectStore() {
     status = { kind: 'idle' };
   }
 
-  async function playCode(rom: Uint8Array, name: string, _result: CompileResult, focus = true) {
+  async function playCode(rom: Uint8Array, name: string, result: CompileResult, focus = true) {
     clearTimeout(rebuildTimer);
     playRequest++;
     lastRom = rom;
     lastRomName = name.replace(/\.[^.]+$/, '');
     try {
-      await tv?.play(rom, { focus });
+      // An assembly program can say what kind of cartridge it is; the emulator cannot always tell.
+      await tv?.play(rom, { focus, cartridgeType: result.ok ? kindInfo(result.cartridge).emulator : undefined });
       status = { kind: 'code', name };
     } catch (e) {
       status = { kind: 'error', message: `The emulator could not play ${name}. ${String((e as Error).message ?? e)}`, details: [] };
     }
   }
 
-  async function playRom(rom: Uint8Array, name: string) {
+  async function playRom(rom: Uint8Array, name: string, cartridgeType?: string) {
     clearTimeout(rebuildTimer);
     playRequest++;
     try {
-      await tv?.play(rom);
+      await tv?.play(rom, { cartridgeType });
       status = { kind: 'rom', name };
     } catch (e) {
       status = { kind: 'error', message: `The emulator could not play ${name}. ${String((e as Error).message ?? e)}`, details: [] };
@@ -284,7 +353,7 @@ export function createProjectStore() {
   async function buildMine(): Promise<Uint8Array | null> {
     if (!generated.ok) return null;
     try {
-      const result = await compileInWorker(generated.source, 'bas', { grow: true });
+      const result = await buildGame(waysToBuild($state.snapshot(project) as Project));
       return result.ok ? result.rom : null;
     } catch {
       return null;
@@ -378,6 +447,14 @@ export function createProjectStore() {
     },
     get generated() {
       return generated;
+    },
+    /**
+     * The program to show as "the code Cartwright wrote": the one that was
+     * built, when the game has not changed since, and the plain one otherwise.
+     */
+    get shownSource() {
+      if (!generated.ok) return '';
+      return built && built.base === generated.source ? built.source : generated.source;
     },
     get canUndo() {
       return undoStack.length > 0;

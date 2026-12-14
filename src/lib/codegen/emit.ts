@@ -9,6 +9,7 @@ import {
   type Rule,
   type SoundName,
 } from '../project';
+import type { Layout, Part } from './layout';
 import { clamp, X_MAX, X_MIN, type CodegenPlan, type Direction, type MovePace } from './plan';
 
 /** The bit for each of the 32 columns within its byte of batari Basic's background. */
@@ -35,9 +36,65 @@ const SOUNDS: Record<SoundName, { tone: number; pitch: number; frames: number }>
 
 export const picture = (lines: string[]) => lines.map((line) => [...line].map((ch) => ch === 'X'));
 
-export function createEmitter(plan: CodegenPlan) {
-  const lines: string[] = [];
-  const say = (line = '') => lines.push(line);
+export function createEmitter(plan: CodegenPlan, layout: Layout = { size: '4k', banks: {} }) {
+  // The program is written bank by bank. Bank 1 comes first and holds the main loop.
+  const sections = new Map<number, string[]>([[1, []]]);
+  let bank = 1;
+  const say = (line = '') => sections.get(bank)!.push(line);
+  /** The bank a part of the game is in. */
+  const bankOf = (part: Part) => layout.banks[part] ?? 1;
+  /** Writes what follows into a part's bank, or into bank 1 when no part is named. */
+  const into = (part?: Part) => {
+    bank = part ? bankOf(part) : 1;
+    if (!sections.has(bank)) sections.set(bank, []);
+  };
+  /**
+   * A label as a goto or gosub names it from here: the bare name in the same
+   * bank, and "name bank2" from another. batari Basic does the bank switch.
+   */
+  const at = (name: string, part?: Part) => {
+    const there = part ? bankOf(part) : 1;
+    return there === bank ? name : `${name} bank${there}`;
+  };
+  /**
+   * The word that ends a subroutine. On a cartridge with banks a plain
+   * "return" first works out which bank called, every time. Saying so is
+   * quicker: "thisbank" when every caller is in the subroutine's own bank,
+   * "otherbank" when none is. `callers` are the parts that call it, with
+   * undefined for the main loop; left out, it means "only its own bank".
+   */
+  const back = (callers?: (Part | undefined)[]) => {
+    if (layout.size === '4k') return 'return';
+    const from = (callers ?? []).map((part) => (part ? bankOf(part) : 1));
+    if (from.every((b) => b === bank)) return 'return thisbank';
+    if (from.every((b) => b !== bank)) return 'return otherbank';
+    return 'return';
+  };
+  /**
+   * How the tune gets played each frame.
+   * - 'inline': its lines sit in the main loop.
+   * - 'main': a subroutine the main loop calls.
+   * - 'rules': a subroutine the rules call, because the two share a bank away
+   *   from the main loop. The main loop then makes one call a frame into that
+   *   bank, not two. A finished game runs no rules, so there it calls the tune.
+   */
+  const tune = ((): { mode: 'inline' | 'main' | 'rules'; callers: (Part | undefined)[] } | null => {
+    if (!plan.music) return null;
+    const title: Part[] = plan.title ? ['title'] : [];
+    if (bankOf('tune') === 1 && !plan.title) return { mode: 'inline', callers: [] };
+    if (bankOf('tune') !== 1 && plan.rules.length > 0 && bankOf('rules') === bankOf('tune')) {
+      return { mode: 'rules', callers: ['rules', ...(plan.usesGameOver ? [undefined] : []), ...title] };
+    }
+    return { mode: 'main', callers: [undefined, ...title] };
+  })();
+  /** The whole program: bank 1, then each other bank under its "bank" line. */
+  const source = () => {
+    const out = [...sections.get(1)!];
+    for (const n of [...sections.keys()].filter((b) => b !== 1).sort((a, b) => a - b)) {
+      out.push(` rem ======== Bank ${n} of the cartridge ========`, ` bank ${n}`, '', ...sections.get(n)!);
+    }
+    return out.join('\n');
+  };
   let labelCount = 0;
   const label = (stem: string) => `${stem}${++labelCount}`;
 
@@ -67,8 +124,10 @@ export function createEmitter(plan: CodegenPlan) {
     table: string,
     bytes: number[],
     colors?: { bg: string; pf: string; p0: string; p1?: string },
+    callers?: (Part | undefined)[],
   ) => {
-    say(' rem Put up a whole picture, a quarter each frame.');
+    say(' rem Put up a whole picture, a quarter each frame. Each quarter gets a frame to');
+    say(' rem itself, the last one too, so whatever runs next starts on a fresh frame.');
     say(name);
     for (let start = 0; start < bytes.length; start += 32) {
       const end = Math.min(bytes.length, start + 32) - 1;
@@ -76,14 +135,12 @@ export function createEmitter(plan: CodegenPlan) {
       say(` temp2 = ${table}[temp1]`);
       say(' pfw[temp1] = temp2');
       say(' next');
-      if (end < bytes.length - 1) {
-        if (colors) {
-          say(` COLUBK = ${colors.bg} : COLUPF = ${colors.pf} : COLUP0 = ${colors.p0}${colors.p1 ? ` : COLUP1 = ${colors.p1}` : ''}`);
-        }
-        say(' drawscreen');
+      if (colors) {
+        say(` COLUBK = ${colors.bg} : COLUPF = ${colors.pf} : COLUP0 = ${colors.p0}${colors.p1 ? ` : COLUP1 = ${colors.p1}` : ''}`);
       }
+      say(' drawscreen');
     }
-    say(' return');
+    say(` ${back(callers)}`);
     say(` data ${table}`);
     for (let i = 0; i < bytes.length; i += 16) say(' ' + bytes.slice(i, i + 16).join(', '));
     say('end');
@@ -263,7 +320,12 @@ export function createEmitter(plan: CodegenPlan) {
   };
 
   return {
-    lines,
+    source,
+    bankOf,
+    into,
+    at,
+    back,
+    tune,
     say,
     label,
     emitPlayfield,

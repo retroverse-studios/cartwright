@@ -6,14 +6,15 @@
   import { AiError } from '../lib/ai';
   import { explainSource } from '../lib/ai/explain';
   import { coach, type Check, type CoachAsk, type CoachTurn } from '../lib/ai/coach';
-  import { setCartridge, sizeName, type CartridgeSize } from '../lib/cartridge';
+  import { KINDS, cartridgeOf, kilobytes, kindInfo, kindOf, setCartridge, setKind, type CartridgeKind, type CartridgeSize } from '../lib/cartridge';
   import { generate } from '../lib/codegen';
   import type { CompileResult, FrameTiming } from '../lib/compile-core';
   import { compileInWorker } from '../lib/compiler';
   import { BLANK, EXAMPLES } from '../lib/examples';
   import { chooseFile, safeFileName, saveFile } from '../lib/files';
   import { FIT_HELP, spaceAdvice, timeAdvice } from '../lib/fit';
-  import { addProgram, languageOfProgram, loadShelf, saveShelf, starterShelf } from '../lib/programs';
+  import { MAX_FILE_BYTES, MAX_FILES, addFile, addProgram, cleanFileName, filesOf, languageOfProgram, loadShelf, saveShelf, starterShelf } from '../lib/programs';
+  import { STARTERS } from '../lib/starters';
   import type { Project } from '../lib/project';
   import { aiStore } from '../lib/stores/ai.svelte';
 
@@ -43,11 +44,28 @@
   let newOpen = $state(false);
   let note = $state('');
 
+  // ---- The files of an assembly program ----
+
+  /** The name of the other file being edited, or '' for the program's main file. */
+  let openFile = $state('');
+  const extraFiles = $derived(language === 'asm' ? (current.files ?? []) : []);
+  const editing = $derived(extraFiles.find((f) => f.name === openFile) ?? null);
+  let addingFile = $state(false);
+  let newFileName = $state('');
+
+  // ---- The kind of cartridge ----
+
+  /** What a batari Basic program asks for on its "set romsize" line. */
+  const basicCartridge = $derived(cartridgeOf(current.source));
+  /** What an assembly program says it is on its "; cartridge:" line. */
+  const kind = $derived(kindOf(current.source).kind);
+
   async function buildNow(play: boolean, focus = false) {
     const mine = ++request;
     const { name, source } = current;
     building = true;
-    const built = await compileInWorker(source, languageOfProgram(current), { measure: true });
+    const lang = languageOfProgram(current);
+    const built = await compileInWorker(source, lang, { measure: true, files: lang === 'asm' ? filesOf($state.snapshot(current)) : undefined });
     // A newer edit has started its own build; this one is out of date.
     if (mine !== request) return;
     building = false;
@@ -75,6 +93,11 @@
     void current.id;
     void current.source;
     void language;
+    // A change to any of the program's other files is a change to the program.
+    for (const file of current.files ?? []) {
+      void file.name;
+      void file.source;
+    }
     clearTimeout(timer);
     timer = setTimeout(() => void buildNow(untrack(() => autoUpdate && hasRun), false), 700);
     return () => clearTimeout(timer);
@@ -87,6 +110,8 @@
     aiError = '';
     turns = [];
     taskStart = undefined;
+    openFile = '';
+    addingFile = false;
   });
 
   const problems = $derived(result && !result.ok ? result.problems : []);
@@ -102,6 +127,63 @@
   function grow(to: CartridgeSize) {
     current.source = setCartridge(current.source, to);
     note = `The program now asks for ${to === '8k' ? 'an' : 'a'} ${to.toUpperCase()} cartridge, on the line that says "set romsize ${to}".`;
+  }
+
+  /** The cartridge dial, for batari Basic: the size, and whether it carries a Superchip. */
+  function chooseSize(size: CartridgeSize, extraMemory: boolean) {
+    const chip = extraMemory && size !== '2k' && size !== '4k';
+    if (size === '4k' && basicCartridge.line === 0) return;
+    current.source = setCartridge(current.source, size, chip);
+    note = `The program now asks for ${size === '8k' ? 'an' : 'a'} ${size.toUpperCase()} cartridge${chip ? ' with a Superchip' : ''}, on the line that says "set romsize ${size}${chip ? 'SC' : ''}".`;
+  }
+
+  /** The cartridge dial, for assembly: the bank-switching scheme. */
+  function chooseKind(next: CartridgeKind) {
+    current.source = setKind(current.source, next);
+    note =
+      next === 'auto'
+        ? 'Cartwright will work the kind of cartridge out from its size.'
+        : `The first line now says "; cartridge: ${next.toUpperCase()}". It tells Cartwright which chip the cartridge has. The program itself still has to be written for that kind: "New…" has a starting program for each.`;
+  }
+
+  // ---- More files for an assembly program ----
+
+  function addBlankFile() {
+    const wanted = newFileName.trim();
+    if (!wanted) return;
+    const file = addFile(current, wanted, `; ${cleanFileName(wanted)}\n`);
+    if (!file) {
+      note = `A program can have ${MAX_FILES} files besides its main one.`;
+      return;
+    }
+    openFile = file.name;
+    newFileName = '';
+    addingFile = false;
+    note = `Bring it into the program with a line that says: include "${file.name}"`;
+  }
+
+  async function addFilesFromDisk() {
+    const file = await chooseFile('.asm,.inc,.h,.a,.s,.txt');
+    if (!file) return;
+    if (file.size > MAX_FILE_BYTES) {
+      note = 'That file is too big to be part of a 2600 program.';
+      return;
+    }
+    const added = addFile(current, file.name, await file.text());
+    if (!added) {
+      note = `A program can have ${MAX_FILES} files besides its main one.`;
+      return;
+    }
+    openFile = added.name;
+    addingFile = false;
+    note = `Bring it into the program with a line that says: include "${added.name}"`;
+  }
+
+  function removeFile() {
+    if (!editing) return;
+    if (!confirm(`Remove "${editing.name}" from this program? This cannot be undone.`)) return;
+    current.files = (current.files ?? []).filter((f) => f.name !== editing.name);
+    openFile = '';
   }
 
   /** "2,301 bytes to spare", or the same bank by bank for a bigger cartridge. */
@@ -141,6 +223,7 @@
     newOpen = false;
     result = null;
     note = '';
+    openFile = '';
   }
 
   function copyMyGame() {
@@ -164,7 +247,7 @@
     result = null;
   }
 
-  async function openFile() {
+  async function openProgramFile() {
     const file = await chooseFile('.bas,.asm,.a,.s,.txt');
     if (!file) return;
     if (file.size > 500_000) {
@@ -176,6 +259,11 @@
 
   async function saveToFile() {
     try {
+      if (editing) {
+        const ending = /\.([A-Za-z0-9]+)$/.exec(editing.name)?.[1] ?? 'inc';
+        await saveFile(safeFileName(editing.name, 'file.inc'), editing.source, { description: 'Assembly language', extensions: [ending] });
+        return;
+      }
       await saveFile(
         safeFileName(current.name, language === 'asm' ? 'program.asm' : 'program.bas'),
         current.source,
@@ -183,6 +271,7 @@
           ? { description: 'Assembly language', extensions: ['asm'] }
           : { description: 'batari Basic', extensions: ['bas'] },
       );
+      if (extraFiles.length) note = `Saved ${current.name}. This program has ${extraFiles.length === 1 ? 'one other file' : `${extraFiles.length} other files`}: choose each under "File" and save it too.`;
     } catch (e) {
       note = `The file could not be saved. ${String((e as Error).message ?? e)}`;
     }
@@ -300,7 +389,7 @@
     {/each}
   </select>
   <button type="button" class="small" aria-expanded={newOpen} onclick={() => (newOpen = !newOpen)}>New…</button>
-  <button type="button" class="small" onclick={openFile}>Open a file…</button>
+  <button type="button" class="small" onclick={openProgramFile}>Open a file…</button>
   <button type="button" class="small" onclick={saveToFile}>Save to a file</button>
   <button type="button" class="small quiet" onclick={remove}>Delete</button>
 </div>
@@ -321,6 +410,19 @@
         </li>
       {/each}
     </ul>
+    <h3>Start a bigger cartridge, in assembly</h3>
+    <p class="muted">
+      Each is a whole program that asks every bank for a colour and paints a band with it, so you can see the bank switching work before you build on it.
+      <button type="button" class="more" onclick={() => onhelp(FIT_HELP)}>What the kinds of cartridge are</button>
+    </p>
+    <ul>
+      {#each STARTERS as starter}
+        <li>
+          <button type="button" class="small" onclick={() => startNew(starter.file, starter.source)}>{starter.title}</button>
+          <span class="muted">{starter.about}</span>
+        </li>
+      {/each}
+    </ul>
     <h3>Start from your game</h3>
     <div class="row">
       <button type="button" class="small" onclick={copyMyGame}>Copy the code of "{project.name.trim() || 'my game'}" here</button>
@@ -335,10 +437,91 @@
   <span class="muted">{language === 'asm' ? 'Assembly language' : 'batari Basic'}. End the name in .bas or .asm to choose.</span>
 </label>
 
+<div class="cartridge">
+  {#if language === 'bas'}
+    <label>
+      <span>Cartridge</span>
+      <select
+        value={basicCartridge.size === '2k' ? '4k' : basicCartridge.size}
+        onchange={(e) => chooseSize(e.currentTarget.value as CartridgeSize, basicCartridge.extraMemory)}
+      >
+        <option value="4k">4K, one bank</option>
+        <option value="8k">8K, two banks</option>
+        <option value="16k">16K, four banks</option>
+        <option value="32k">32K, eight banks</option>
+      </select>
+    </label>
+    <label class="check" title="128 bytes of extra memory on the cartridge. Only cartridges of 8K and up carry it.">
+      <input
+        type="checkbox"
+        checked={basicCartridge.extraMemory}
+        disabled={basicCartridge.bytes < 8192}
+        onchange={(e) => chooseSize(basicCartridge.size, e.currentTarget.checked)}
+      />
+      Superchip (extra memory)
+    </label>
+    <span class="muted">
+      {basicCartridge.line > 0 ? `Set on line ${basicCartridge.line}.` : 'No "set romsize" line, so 4K.'}
+      {#if basicCartridge.banks > 1}A bigger cartridge only helps once parts of the program are moved below "bank" lines.{/if}
+      <button type="button" class="more" onclick={() => onhelp(FIT_HELP)}>How banks work</button>
+    </span>
+  {:else}
+    <label>
+      <span>Cartridge</span>
+      <select value={kind} onchange={(e) => chooseKind(e.currentTarget.value as CartridgeKind)}>
+        {#each KINDS as k}
+          <option value={k.kind}>{k.label}</option>
+        {/each}
+      </select>
+    </label>
+    <span class="muted">
+      {kindInfo(kind).about}
+      <button type="button" class="more" onclick={() => onhelp(FIT_HELP)}>More about the kinds</button>
+    </span>
+  {/if}
+</div>
+
+{#if language === 'asm'}
+  <div class="files">
+    <label>
+      <span>File</span>
+      <select bind:value={openFile}>
+        <option value="">{current.name} (the program)</option>
+        {#each extraFiles as file (file.name)}
+          <option value={file.name}>{file.name}</option>
+        {/each}
+      </select>
+    </label>
+    <button type="button" class="small" aria-expanded={addingFile} onclick={() => (addingFile = !addingFile)}>Add a file…</button>
+    {#if editing}
+      <button type="button" class="small quiet" onclick={removeFile}>Remove this file</button>
+    {/if}
+    <span class="muted">
+      {#if editing}
+        Part of {current.name}, brought in by a line that says <code>include "{editing.name}"</code>.
+      {:else if extraFiles.length === 0}
+        A program can be split into several files, joined by <code>include</code> lines.
+      {/if}
+    </span>
+  </div>
+  {#if addingFile}
+    <form class="row add-file" onsubmit={(e) => (e.preventDefault(), addBlankFile())}>
+      <label class="visually-hidden" for="new-file">Name for the new file</label>
+      <input id="new-file" bind:value={newFileName} placeholder="A name, such as sprites.inc" maxlength="60" spellcheck="false" />
+      <button type="submit" class="small" disabled={!newFileName.trim()}>Add an empty file</button>
+      <button type="button" class="small" onclick={addFilesFromDisk}>Add a file from this computer…</button>
+    </form>
+  {/if}
+{/if}
+
 {#if note}<p class="notice">{note}</p>{/if}
 
-{#key current.id}
-  <CodeEditor bind:this={editor} bind:value={current.source} {language} {problems} />
+{#key `${current.id}/${editing?.name ?? ''}`}
+  {#if editing}
+    <CodeEditor bind:this={editor} bind:value={editing.source} language="asm" problems={[]} />
+  {:else}
+    <CodeEditor bind:this={editor} bind:value={current.source} {language} {problems} />
+  {/if}
 {/key}
 
 <div class="result" role="status">
@@ -350,7 +533,7 @@
       {#each result.problems.slice(0, 12) as problem}
         <li>
           {#if problem.line > 0}
-            <button type="button" class="more" onclick={() => editor?.goTo(problem.line)}>Line {problem.line}</button>:
+            <button type="button" class="more" onclick={() => ((openFile = ''), setTimeout(() => editor?.goTo(problem.line)))}>Line {problem.line}</button>:
           {/if}
           {problem.message}
         </li>
@@ -373,7 +556,7 @@
     {@const timing = result.timing ? timingText(result.timing) : null}
     <span>
       <strong class="good">It builds.</strong>
-      {sizeName(result.rom.length) === '8K' ? 'An' : 'A'} {sizeName(result.rom.length)} cartridge{#if language === 'bas'}, {spareText(result)}{/if}.
+      {kilobytes(result.rom.length).startsWith('8') ? 'An' : 'A'} {kilobytes(result.rom.length)} cartridge{#if language === 'bas'}, {spareText(result)}{:else if result.cartridge !== 'auto'}, run as {kindInfo(result.cartridge).label.split(' ')[0]}{/if}.
       {#if !hasRun}Press Play to run it.{/if}
     </span>
     {#if timing}
@@ -524,6 +707,37 @@
   }
   .bar {
     margin-bottom: 10px;
+  }
+  .cartridge,
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    margin: 0 0 10px;
+  }
+  .cartridge label,
+  .files label {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .cartridge label > span:first-child,
+  .files label > span:first-child {
+    font-weight: 600;
+  }
+  .cartridge .muted,
+  .files .muted {
+    flex: 1 1 260px;
+  }
+  .add-file {
+    margin: 0 0 10px;
+  }
+  .add-file input {
+    flex: 0 1 240px;
+    min-width: 0;
+    padding: 6px 10px;
   }
   .bar select {
     min-width: 160px;

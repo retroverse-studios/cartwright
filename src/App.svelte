@@ -400,6 +400,7 @@
   <PlaySidebar
     status={store.status}
     generated={store.generated}
+    shownSource={store.shownSource}
     bind:autoUpdate={store.autoUpdate}
     slowFrame={store.slowFrame}
     fileNote={store.fileNote}

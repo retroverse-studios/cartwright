@@ -30,8 +30,13 @@ export class EmulatorCore {
     });
   }
 
-  async play(rom: Uint8Array): Promise<void> {
-    const state = await this.stellerator.run(rom, TV_NTSC);
+  /**
+   * Starts a cartridge. `cartridgeType` is the emulator's own name for the
+   * kind of cartridge, for the kinds it cannot work out from the file.
+   */
+  async play(rom: Uint8Array, cartridgeType?: string): Promise<void> {
+    const config = cartridgeType ? { cartridgeType: cartridgeType as Stellerator.CartridgeConfig['cartridgeType'] } : undefined;
+    const state = await this.stellerator.run(rom, TV_NTSC, config);
     if (state === ERROR_STATE) {
       throw this.stellerator.lastError() ?? new Error('The emulator could not start the game.');
     }

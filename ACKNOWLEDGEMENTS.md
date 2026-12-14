@@ -108,7 +108,10 @@ Cartwright uses no code from these, but it would not exist without them.
   [*Cart Information*](https://www.atariage.com/2600/programming/bankswitch_sizes.txt)
   (1997), which worked out how every kind of bigger cartridge swaps its
   banks. Cartwright's help on what to do when a game will not fit leans on
-  it, and on the bank switching chapter of the batari Basic manual.
+  it, and on the bank switching chapter of the batari Basic manual. The
+  Code tab's starting programs for the F8, F6, F4, E0, 3F and 3E kinds of
+  cartridge, and the way the Learn tab reads those kinds, were written from
+  his descriptions of them.
 - **Charles Sinnett** and **B. Watson**, who rebuilt the *Stella Programmer's
   Guide* as text and then as a web page, which is the copy most people read.
 - **Robin Edwards**, for the open-source UnoCart 2600, and the makers of the

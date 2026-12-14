@@ -112,13 +112,23 @@ cartridge sizes.
 
 What happens now:
 
-- **Space, visual game.** Too big for 4K is built as an 8K cartridge (bank
-  switching, the F8 kind) and a note says so. Too big for that as well gets a
-  message with the bytes over and how many the tune and the rules each take,
-  found by building the game again without each.
+- **Space, visual game.** Cartwright writes the game for each cartridge it
+  could be and builds the first one it fits: 4K, 8K with everything in bank 1,
+  8K with the title screen, tune and extra screens in bank 2, 16K, then 32K
+  (`src/lib/codegen/layout.ts`). A note says which parts went where. Too big
+  for all of them gets a message naming the full bank and the bytes each part
+  in it takes.
 - **Space, Code tab.** The message gives the bytes over, or the bank that is
-  full. One button adds `set romsize 8k`. Moving code into other banks is
-  explained and left to the person.
+  full. One button adds `set romsize 8k`, and a Cartridge setting above the
+  program chooses the size. Moving code into other banks is explained and
+  left to the person.
+- **Kinds of cartridge, assembly.** A `; cartridge: 3E` comment says which
+  bank-switching scheme a program is written for (F8, F6, F4, E0, 3F, 3E).
+  Cartwright's emulator is told the kind, because it cannot always be guessed
+  from the file. `src/lib/starters.ts` has a working program for each.
+- **Several files.** An assembly program can have more files, joined by
+  `include`. The lab kit's example builds this way, byte for byte the same as
+  its own build, once one `*` is changed to `.` for the older DASM here.
 - **Time, visual game.** After each build a copy is played for three seconds
   with fire pressed and the joystick moved, and a note appears if a frame is
   longer than 262 lines.
@@ -132,8 +142,17 @@ Found while building it:
   the same point as the 4K space limit, so the 8K cartridge mostly buys room
   for the tune.
 - An 8K build gives the program about 4,000 bytes in bank 1 and leaves about
-  2,700 free in bank 2, beside batari Basic's own code. The visual game does
-  not use bank 2 yet.
+  2,700 free in bank 2, beside batari Basic's own code.
+- A title screen takes about 1,700 to 1,900 bytes and a full tune about 900.
+  Moving both out of bank 1 roughly triples the room left for rules.
+- A call into another bank and back takes about a TV line and a half. The tune
+  and the rules run every frame, so they share a bank and the main loop makes
+  one call. `return thisbank` and `return otherbank` are quicker than a plain
+  `return` on a banked cartridge, and this compiler accepts both.
+- On a 16K or 32K cartridge batari Basic draws the picture two TV lines lower
+  than on 8K. The frame is still 262 lines.
+- A standard game with a title screen, a tune, lives and solid walls runs out
+  of the 26 variables before it runs out of space.
 - The compiler Cartwright carries garbled the last line of a program that did
   not end with a line break, without a word. The build step now adds one.
 - That compiler has no `vblank` section and no `r000`/`w000` names. With
@@ -141,13 +160,10 @@ Found while building it:
 
 Still to do:
 
-- Put the tune and its player in bank 2 of an 8K visual game, which would
-  free about 700 bytes of bank 1.
 - Spread a visual game's rules over two frames when there are many, so that
   rule-heavy games keep time.
 - Make the played check smarter. It can miss a rule that fires later than
   three seconds in.
-- An assembly example with bank switching.
 - A count of memory for programs written in the Code tab.
 
 ## The engine: batari Basic for now

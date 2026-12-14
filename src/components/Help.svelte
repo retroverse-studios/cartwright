@@ -1,6 +1,7 @@
 <script lang="ts">
   // The manual, inside the app. The words live in ../lib/help.ts; numbers that
   // the app also uses are read from the code so the two cannot disagree.
+  import { KINDS } from '../lib/cartridge';
   import { SUPERCHIP_VARIABLES, VARIABLES_TOTAL } from '../lib/codegen';
   import { EXAMPLES } from '../lib/examples';
   import { BANK_EXAMPLE, timeAdvice } from '../lib/fit';
@@ -295,6 +296,12 @@
       shows the sprites and background it drew, and turns the program back into labelled assembly language.
       You can copy a sprite or a background into your own game. Rules do not come across, only pictures.
     </p>
+    <p>
+      Cartwright guesses the kind of cartridge from the file's size and from instructions it recognises,
+      as emulators do. If the game does not run, or the listing looks wrong, choose the kind under
+      <strong>Kind of cartridge</strong>. Cartridges that swap small slices (3F, 3E and E0) are listed
+      slice by slice, with the last slice, which is always in view, at the end.
+    </p>
 
     <h3>Share</h3>
     <p>
@@ -484,10 +491,37 @@
       usually means the line counts do not add up.
     </p>
 
+    <h3>The cartridge</h3>
+    <p>
+      <strong>Cartridge</strong>, above the program, sets how big the cartridge is and how it switches
+      banks. For batari Basic it changes the <code>set romsize</code> line. For assembly it adds a
+      <code>; cartridge:</code> comment that tells Cartwright what kind of cartridge the program is
+      written for.
+      <button type="button" class="more" onclick={() => (section = 'fit')}>When it will not fit</button>
+      explains the kinds.
+    </p>
+
+    <h3>A program in several files</h3>
+    <p>
+      An assembly program can be split into files. <strong>Add a file</strong> makes an empty one or
+      brings one in from your computer, and <strong>File</strong> chooses which you are editing. A line
+      such as <code>include "sprites.inc"</code> in the program brings a file in where that line stands.
+      A name can have a folder in front, as in <code>rooms/hello.inc</code>. <code>vcs.h</code> and
+      <code>macro.h</code> are always there, and a file of your own with either name takes its place.
+      Mistakes in another file are listed with that file's name and line.
+    </p>
+    <p>
+      This is how a kit of ready-made routines is used: add the kit's files, and include them. The
+      assembler inside Cartwright is an older build of DASM, so a file written for a newer one may need
+      a small change. The usual one is <code>.</code> where newer files write <code>*</code> for "the
+      address here".
+    </p>
+
     <h3>Keeping your programs</h3>
     <p>
       Programs stay in this browser, like your game. <strong>Save to a file</strong> writes the open
-      program to your computer, and <strong>Open a file</strong> reads one back. <strong>Download ROM</strong>
+      file to your computer, and <strong>Open a file</strong> reads one back as a new program. A program
+      in several files is saved one file at a time. <strong>Download ROM</strong>
       saves whatever is playing in the game screen as a cartridge.
     </p>
 
@@ -631,11 +665,34 @@
       The console still sees 4K at a time. Most of the bigger games of the 1980s worked this way.
     </p>
     <p>
-      <strong>On the Sprites, Screen and Rules tabs</strong> Cartwright does this for you. When your game
-      is too big for 4K, it builds an 8K cartridge with two banks and puts a note under the game screen.
-      The game plays the same. The Cartridge space bar then counts bank 1, which is where your game's own
-      code lives. If the game outgrows that as well, Cartwright says how many bytes it is over and how
-      many the tune and the rules each take, so you know what to cut.
+      <strong>On the Sprites, Screen and Rules tabs</strong> Cartwright does this for you. It builds the
+      smallest cartridge your game fits and puts a note under the game screen when that is more than 4K.
+      The game plays the same. It tries these in turn:
+    </p>
+    <ol>
+      <li><strong>4K</strong>, with everything together. (A game with the fine background starts at 8K, because it needs the memory chip.)</li>
+      <li><strong>8K</strong>, with your game in bank 1 and batari Basic's drawing code moved to bank 2.</li>
+      <li><strong>8K</strong> again, with the title screen, the tune and the extra screens moved into the room left in bank 2.</li>
+      <li><strong>16K</strong>: the title screen in bank 2, the tune and the rules in bank 3, the extra screens in bank 4.</li>
+      <li><strong>32K</strong>: the title screen, the tune, the extra screens and the rules in a bank each.</li>
+    </ol>
+    <p>
+      A bigger cartridge only gains room when parts of the game move to other banks, so that is what the
+      steps do. What always stays in bank 1 is the main loop: the colours, the joystick, the second
+      sprite's movement and the wall check. The Cartridge space bar counts bank 1, and the note says
+      which parts went where. <strong>See the code Cartwright wrote</strong> shows the program as it was
+      built, with a <code>bank</code> line where each bank starts.
+    </p>
+    <p>
+      If a game is too big even then, the message names the bank that is full and says how many bytes
+      each part in it takes, so you know what to cut.
+    </p>
+    <p>
+      Space is not the only thing a big game runs out of. The 26 variables and the time in each frame
+      run out as well, and a bigger cartridge adds neither. A call into another bank and back takes about
+      a TV line and a half of that time, which is why Cartwright keeps the tune and the rules in one
+      bank where it can. On a 16K or 32K cartridge batari Basic draws the picture two TV lines lower
+      than on an 8K one. The frame is still 262 lines.
     </p>
     <p>
       <strong>On the Code tab</strong> the choice is yours. When a batari Basic program is too big, the
@@ -667,10 +724,54 @@
       a board with the bank switching chip on it.
     </p>
     <p>
-      <strong>In assembly language</strong> you write the bank switching yourself. On the usual 8K
-      cartridge, touching address $1FF8 swaps in the first bank and $1FF9 the second. The swap happens
-      underneath the running program, so the few instructions that do it have to sit at the same address
-      in both banks. Cartwright has no example of this yet. Kevin Horton's guide, under
+      On the Code tab the <strong>Cartridge</strong> setting above a batari Basic program changes that
+      line for you: 4K, 8K, 16K or 32K, and a tick for the Superchip, 128 bytes of extra memory that
+      cartridges of 8K and up can carry.
+    </p>
+
+    <h3>Kinds of cartridge, in assembly language</h3>
+    <p>
+      In assembly language you write the bank switching yourself, and there is more than one way to do
+      it. Different makers built different chips. Cartwright knows these:
+    </p>
+    <table>
+      <thead>
+        <tr><th>Kind</th><th>Size</th><th>How it works</th></tr>
+      </thead>
+      <tbody>
+        {#each KINDS.filter((k) => k.kind !== 'auto') as k}
+          <tr><td>{k.label.split(' ')[0]}</td><td>{k.sizes}</td><td>{k.about}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+    <p>
+      F8, F6 and F4 swap the whole 4K the console sees. The swap happens underneath the running program,
+      so the few instructions that do it have to sit at the same address in every bank. 3F, 3E and E0
+      swap smaller slices and keep the last slice always in view, so a program that lives there never
+      swaps itself away. Under <strong>New…</strong> on the Code tab there is a small working program for
+      each kind. Each asks every bank for a colour and paints a band of the screen with it.
+    </p>
+    <p>
+      The <strong>Cartridge</strong> setting above an assembly program says which kind it is. It adds a
+      comment as the first line:
+    </p>
+    <pre>; cartridge: 3E</pre>
+    <p>
+      That line is Cartwright's own. It changes nothing in the cartridge file. It tells Cartwright's
+      emulator which chip to pretend is on the board, and which sizes to accept. It matters because
+      several kinds cannot be told apart from the file: an emulator guesses from the size and from
+      instructions it recognises, and can guess wrong. A 3E cartridge is the hardest, because it can be
+      any size. Choosing a kind does not rewrite the program for it. A program is written for one kind
+      from the start.
+    </p>
+    <p>
+      When you download the cartridge and open it somewhere else, that emulator makes its own guess.
+      Stella lets you correct it under Game Properties. The starting programs are written so that the
+      usual guesses come out right.
+    </p>
+    <p>
+      Cartridges with a processor of their own (DPC+, CDF and the like) are not on the list. They need a
+      second compiler for that processor, which Cartwright does not carry. Kevin Horton's guide, under
       <button type="button" class="more" onclick={() => (section = 'reading')}>Read more</button>, describes
       every kind of cartridge.
     </p>
@@ -794,10 +895,12 @@
         has the ways out.
       </dd>
 
-      <dt>A note says Cartwright made an 8K cartridge</dt>
+      <dt>A note says Cartwright made an 8K, 16K or 32K cartridge</dt>
       <dd>
-        Your game outgrew the standard 4K cartridge, so Cartwright built the next size up. It plays the
-        same, in the browser, in Stella and on a flash cartridge.
+        Your game outgrew the standard 4K cartridge, so Cartwright built the smallest bigger one it
+        fits, with some of its parts moved to other banks. The note says which. It plays the same.
+        <button type="button" class="more" onclick={() => (section = 'fit')}>When it will not fit</button>
+        lists the sizes it tries.
       </dd>
 
       <dt>A warning note appeared under the game</dt>

@@ -47,11 +47,13 @@ const SOUND_REGISTERS: Record<number, string> = { 0x15: 'AUDC0', 0x16: 'AUDC1', 
 export interface HeadlessOptions {
   /** Record writes to TIA sound registers in `game.sound`. Defaults to true. */
   recordSound?: boolean;
+  /** The emulator's name for the kind of cartridge. Left out, it works the kind out from the file. */
+  cartridgeType?: string;
 }
 
 export async function startHeadless(rom: Uint8Array, options: HeadlessOptions = {}): Promise<HeadlessGame> {
   const { recordSound = true } = options;
-  const board = await createConsole(rom);
+  const board = await createConsole(rom, options.cartridgeType);
   const video = board.getVideoOutput();
   const width = video.getWidth();
   const height = video.getHeight();

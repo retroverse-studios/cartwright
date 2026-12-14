@@ -35,9 +35,13 @@ export interface VideoChip {
   _hctr: number;
 }
 
-/** A powered-on NTSC console with this cartridge in it. */
-export async function createConsole(rom: Uint8Array): Promise<Console> {
-  const cartridge = await new CartridgeFactory().createCartridge(rom);
+/**
+ * A powered-on NTSC console with this cartridge in it. `cartridgeType` is the
+ * emulator's name for the kind of cartridge; left out, it is worked out from
+ * the file, which cannot be done for every kind.
+ */
+export async function createConsole(rom: Uint8Array, cartridgeType?: string): Promise<Console> {
+  const cartridge = await new CartridgeFactory().createCartridge(rom, (cartridgeType || undefined) as InfoModule.default.CartridgeType | undefined);
   // TvMode is a TypeScript const enum (erased at runtime); 0 is NTSC.
   const board = new Board(Config.create({ tvMode: 0 as ConfigModule.default.TvMode }), cartridge);
   return board;
@@ -47,11 +51,29 @@ export function videoChip(console: Console): VideoChip {
   return (console as unknown as { _tia: VideoChip })._tia;
 }
 
-/** A short description of the cartridge type, such as "plain 4k". */
-export function describeCartridge(rom: Uint8Array): string {
+/**
+ * The emulator's name for the kind of cartridge a file looks like, such as
+ * "bankswitch_8k_F8". It is a guess from the size and from patterns in the
+ * bytes: "unknown" when nothing matches, and wrong now and then.
+ */
+export function detectCartridge(rom: Uint8Array): string {
   try {
-    return CartridgeInfo.describeCartridgeType(new CartridgeDetector().detectCartridgeType(rom));
+    return String(new CartridgeDetector().detectCartridgeType(rom));
   } catch {
     return 'unknown';
   }
+}
+
+/** A kind of cartridge in a few words, from the emulator's name for it. */
+export function describeCartridgeType(cartridgeType: string): string {
+  try {
+    return CartridgeInfo.describeCartridgeType(cartridgeType as InfoModule.default.CartridgeType) || 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** A short description of the cartridge type, such as "plain 4k". */
+export function describeCartridge(rom: Uint8Array): string {
+  return describeCartridgeType(detectCartridge(rom));
 }
