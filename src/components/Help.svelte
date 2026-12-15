@@ -602,18 +602,50 @@
       score.
     </p>
 
+    <h3>Where a game lives</h3>
+    <p>
+      A game uses two kinds of storage, and both get called memory. They are different things in
+      different places.
+    </p>
+    <ul>
+      <li>
+        <strong>The cartridge</strong> holds the program, the pictures and the tunes. Nothing is loaded
+        from it. Its chip is wired straight to the processor, which reads each instruction off the
+        cartridge as it runs. The console can read it and never change it. This is the size on the label:
+        4K is 4,096 bytes.
+      </li>
+      <li>
+        <strong>Working memory</strong> holds whatever changes while you play: the score, the lives, where
+        each sprite is. It is inside the console, and there are 128 bytes of it. Switch the console off
+        and it is gone.
+      </li>
+    </ul>
+    <table>
+      <thead>
+        <tr><th scope="col">Cartridge</th><th scope="col">Room for the program</th><th scope="col">Working memory</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Plain</th><td>2K or 4K</td><td>The console's 128 bytes</td></tr>
+        <tr><th scope="row">Bank switched</th><td>8K, 16K or 32K</td><td>The console's 128 bytes</td></tr>
+        <tr><th scope="row">With a Superchip</th><td>8K, 16K or 32K</td><td>128 more bytes, on the cartridge</td></tr>
+        <tr><th scope="row">3E, in assembly language</th><td>8K to 512K</td><td>Up to 32K more, on the cartridge</td></tr>
+      </tbody>
+    </table>
+    <p>
+      The processor can see 4K of cartridge at a time. A bigger cartridge is cut into pieces called banks
+      and shows them in turn, so a title screen can sit in one bank, the rules in another and the tune in
+      a third. Code can only read what is in view, so a picture and the code that draws it go in the same
+      bank.
+      <button type="button" class="more" onclick={() => (section = 'fit')}>When it will not fit</button>
+      says how Cartwright does this for you.
+    </p>
+
     <h3>Why memory runs out</h3>
     <p>
-      The whole console has 128 bytes of memory, and one byte holds one number up to 255. batari Basic's
-      kernel needs most of them. It leaves {VARIABLES_TOTAL} for your game, and the "Memory for the game"
-      bar counts those. A game with the fine background has {VARIABLES_TOTAL + SUPERCHIP_VARIABLES}, because
-      its cartridge carries memory of its own.
-    </p>
-    <p>
-      The cartridge is separate. It holds the program, 4,096 bytes of it, and the console can read it but
-      never change it. Bigger cartridges exist, and
-      <button type="button" class="more" onclick={() => (section = 'fit')}>When it will not fit</button>
-      says how they work.
+      One byte of working memory holds one number up to 255, and batari Basic's kernel needs most of the
+      128. It leaves {VARIABLES_TOTAL} for your game, and the "Memory for the game" bar counts those. A
+      game with the fine background has {VARIABLES_TOTAL + SUPERCHIP_VARIABLES}, because its cartridge
+      carries a Superchip. The kernel uses the rest of that chip to hold the finer background.
     </p>
 
     <h3>Why the sounds are simple</h3>
