@@ -3,6 +3,7 @@
   // can really play, and hear it on the emulated console's own sound chip.
   import { untrack } from 'svelte';
   import { compileInWorker } from '../lib/compiler';
+  import type { Built } from '../lib/stores/project.svelte';
   import { chooseFile, safeFileName, saveFile } from '../lib/files';
   import {
     MAX_BARS,
@@ -61,6 +62,14 @@
     }
     note = '';
     await onplay(built.rom, label, `${safeFileName(title, 'tune')}-tune`, focus);
+  }
+
+  /** Builds the whole tune as it is now, for Download ROM. Nothing is played. */
+  export async function build(): Promise<Built> {
+    if (isEmpty(song)) return { ok: false, message: 'The tune has no notes yet, so there is nothing to save.' };
+    const made = await compileInWorker(songToAssembly($state.snapshot(song) as Song, title), 'asm');
+    if (!made.ok) return { ok: false, message: `The tune could not be built. ${made.errors.join(' ')}` };
+    return { ok: true, rom: made.rom, fileName: `${safeFileName(title, 'tune')}-tune` };
   }
 
   /** Plays the whole tune. The Play button at the top calls this. */

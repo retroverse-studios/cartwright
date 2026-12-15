@@ -202,7 +202,10 @@ not signed.
 - **Save project** writes the game to a `.cartwright.json` file, and **Open
   project** reads one back. Without them a project lives only in the browser
   it was made in.
-- **Download ROM** saves the cartridge for Stella or a flash cartridge.
+- **Download ROM** builds what the open tab shows, as it is now, and saves
+  the cartridge for Stella or a flash cartridge. You do not need to press
+  Play first. On the Code tab it builds the open program, and on the Music
+  tab the whole tune.
 - The **Share** tab makes one HTML file with the emulator and the cartridge
   inside, which works from an email attachment, a USB stick or any web host:
   a *play page* (just the game), or a *landing page* with a picture or a GIF

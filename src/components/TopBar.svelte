@@ -3,7 +3,10 @@
     projectName: string;
     playLabel: string;
     building: boolean;
-    canDownload: boolean;
+    /** True while Download ROM is building. */
+    saving: boolean;
+    /** What Download ROM builds on the open tab, such as "your game". */
+    downloadWhat: string;
     canUndo: boolean;
     canRedo: boolean;
     onplay: () => void;
@@ -19,7 +22,8 @@
     projectName = $bindable(),
     playLabel,
     building,
-    canDownload,
+    saving,
+    downloadWhat,
     canUndo,
     canRedo,
     onplay,
@@ -45,8 +49,13 @@
     <button type="button" class="primary" onclick={onplay} disabled={building}>
       {playLabel}
     </button>
-    <button type="button" onclick={ondownload} disabled={!canDownload} title="Save the cartridge file (.bin) for Stella or a real console">
-      Download ROM
+    <button
+      type="button"
+      onclick={ondownload}
+      disabled={saving}
+      title="Build {downloadWhat} as it is now and save the cartridge file (.bin) for Stella or a real console"
+    >
+      {saving ? 'Building…' : 'Download ROM'}
     </button>
     <button type="button" class="quiet" onclick={onundo} disabled={!canUndo} title="Undo the last project change">Undo</button>
     <button type="button" class="quiet" onclick={onredo} disabled={!canRedo} title="Redo the undone change">Redo</button>

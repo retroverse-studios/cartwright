@@ -9,7 +9,7 @@
   import { inDesktopApp } from './lib/files';
   import { GUIDE_STEPS, HELP_SECTIONS, SCRATCH_STEPS, WALKTHROUGHS, type GuideId } from './lib/help';
   import { addProgram, loadShelf, saveShelf } from './lib/programs';
-  import { createProjectStore } from './lib/stores/project.svelte';
+  import { createProjectStore, type Built } from './lib/stores/project.svelte';
 
   const store = createProjectStore();
 
@@ -75,6 +75,7 @@
   });
 
   function showTab(id: Tab) {
+    store.clearSavedNote();
     visited[id] = true;
     tab = id;
     remember(TAB_KEY, id);
@@ -87,8 +88,8 @@
   // Only the desktop app can update itself; the web page is always current.
   const desktop = inDesktopApp();
   let updater = $state<{ checkNow: () => Promise<void> }>();
-  let codeTab = $state<{ run: () => Promise<void>; openProgram: (name: string, source: string) => void }>();
-  let musicTab = $state<{ run: () => Promise<void> }>();
+  let codeTab = $state<{ run: () => Promise<void>; build: () => Promise<Built>; openProgram: (name: string, source: string) => void }>();
+  let musicTab = $state<{ run: () => Promise<void>; build: () => Promise<Built> }>();
 
   // Cache dynamic import promises so each secondary tab loads at most once.
   const loadTitle = () => import('./components/TitleEditor.svelte');
@@ -177,8 +178,19 @@
     remember(GUIDE_KEY, 'done');
   }
 
+  /** What Download ROM builds on this tab. */
+  const downloadWhat = $derived(tab === 'code' ? 'the program open on the Code tab' : tab === 'music' ? 'the tune' : 'your game');
+
+  /** Download ROM: the open program on the Code tab, the tune on Music, and the game everywhere else. */
+  function download() {
+    if (tab === 'code' && codeTab) return void store.downloadRom(codeTab.build);
+    if (tab === 'music' && musicTab) return void store.downloadRom(musicTab.build);
+    return void store.downloadRom();
+  }
+
   /** The Play button: runs the open program on the Code tab, the tune on Music, and the game everywhere else. */
   function pressPlay() {
+    store.clearSavedNote();
     if (tab === 'code' && codeTab) return codeTab.run();
     if (tab === 'music' && musicTab) return musicTab.run();
     return store.play(true);
@@ -221,11 +233,12 @@
   bind:projectName={store.project.name}
   {playLabel}
   building={store.status.kind === 'building'}
-  canDownload={Boolean(store.lastRom)}
+  saving={store.saving}
+  {downloadWhat}
   canUndo={store.canUndo}
   canRedo={store.canRedo}
   onplay={pressPlay}
-  ondownload={() => void store.downloadRom()}
+  ondownload={download}
   onsave={() => void store.saveProjectFile()}
   onopen={() => void openProject()}
   onstartover={() => store.startOver()}
@@ -404,6 +417,8 @@
     bind:autoUpdate={store.autoUpdate}
     slowFrame={store.slowFrame}
     fileNote={store.fileNote}
+    savedNote={store.savedNote}
+    {downloadWhat}
     storageWarning={store.storageWarning}
     isCodeTab={tab === 'code'}
     onhelp={showHelp}

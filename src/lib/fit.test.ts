@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cartridgeOf, nextSizeUp, setCartridge, sizeName } from './cartridge';
+import { aSize, cartridgeOf, nextSizeUp, setCartridge, sizeName } from './cartridge';
 import { generate } from './codegen';
 import { buildAndMeasure, buildToFit, measureFrames } from './compile-core';
 import { BANK_EXAMPLE, measureParts, programSpace, spaceAdvice, timeAdvice } from './fit';
@@ -78,6 +78,7 @@ describe('cartridge sizes', () => {
     expect(cartridgeOf(LOOP)).toMatchObject({ size: '4k', bytes: 4096, banks: 1, line: 0 });
     expect(cartridgeOf(` rem hello\n set romsize 16kSC\n${LOOP}`)).toMatchObject({ size: '16k', bytes: 16384, banks: 4, extraMemory: true, line: 2 });
     expect(sizeName(8192)).toBe('8K');
+    expect([2048, 4096, 8192, 16384, 18432, 32768, 81920].map(aSize)).toEqual(['a 2K', 'a 4K', 'an 8K', 'a 16K', 'an 18K', 'a 32K', 'an 80K']);
     expect(nextSizeUp(4096)).toBe('8k');
     expect(nextSizeUp(16384)).toBe('32k');
     expect(nextSizeUp(32768)).toBeNull();
