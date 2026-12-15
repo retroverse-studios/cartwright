@@ -39,7 +39,8 @@ batari Basic. They are listed, with their authors and licences, in
   rules say.
 - Facts in the help text were checked against the batari Basic manual and the
   Stella Programmer's Guide. Mistakes may remain. If you find one, please
-  [open an issue](https://github.com/retroverse-studios/cartwright/issues).
+  [open an issue](https://github.com/retroverse-studios/cartwright/issues) or
+  send a pull request.
 
 ## The games you make
 
