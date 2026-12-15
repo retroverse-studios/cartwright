@@ -174,6 +174,82 @@
       every television frame steady at 262 scanlines, and shares a happy coincidence with Steve Wright, who
       wrote Atari's 1979 <em>Stella Programmer's Guide</em>.
     </p>
+  {:else if current === 'ideas'}
+    <p>
+      The hardest part of a first game is choosing it. This page is about finding an idea that suits
+      Cartwright, and making it your own.
+    </p>
+
+    <h3>Start from what Cartwright does well</h3>
+    <p>
+      The Sprites, Screen and Rules tabs give you a player, one other sprite, walls, a goal, shots, a
+      score, lives and a clock, on up to {MAX_SCREENS} screens. Small games made from those parts work
+      best:
+    </p>
+    <ul>
+      <li><strong>Dodge.</strong> Something chases you and the score climbs while you stay free. The starter game is one.</li>
+      <li><strong>Collect.</strong> Reach the goal, it jumps somewhere new, and you score. Add a chaser and it becomes a race.</li>
+      <li><strong>Maze.</strong> Walls that stop you, a goal at the far side, and something patrolling the way.</li>
+      <li><strong>Duel.</strong> You shoot at the other sprite and it shoots back.</li>
+      <li><strong>A journey.</strong> Reach an edge or the goal to go on to the next screen, each one harder to cross.</li>
+      <li><strong>Beat the clock.</strong> Rules that fire every few seconds make the game speed up or run out.</li>
+    </ul>
+    <p>
+      Some kinds of game fight the tabs: a world that scrolls, crowds of enemies, jumping between
+      platforms, two players, and games told in words.
+      <button type="button" class="more" onclick={() => (section = 'limits')}>What it cannot do yet</button>
+      has the full list, and says how the Code tab gets past it.
+    </p>
+
+    <h3>Three places to find an idea</h3>
+    <ul>
+      <li>
+        <strong>A kind of game you like.</strong> Think about what you enjoy doing in it: the chase, the
+        near miss, the tidy-up. Build that feeling. Leave the game it came from behind.
+      </li>
+      <li>
+        <strong>A gap.</strong> A great many 2600 games are about shooting or racing. Everyday subjects
+        such as gardening, delivering the post or herding sheep are much rarer. A subject few people
+        have tried is interesting before a single sprite is drawn.
+      </li>
+      <li>
+        <strong>Something that is not a game.</strong> A job, a sport, a board game, a walk you know
+        well, a story you were told. Ask what the person in it is trying to do and what gets in the way.
+        Those two answers are your goal and your other sprite.
+      </li>
+    </ul>
+    <p>
+      Then say the game in one sentence: who you are, what you want, and what stops you. If the sentence
+      works, the rule cards usually follow from it.
+    </p>
+
+    <h3>Make it yours</h3>
+    <p>
+      Most games begin as "like that one, but…". The "but" is where your game is. Change the setting, the
+      goal and at least one rule, and give everything your own names and your own pictures. By then it is
+      a different game, and a better one for having your ideas in it.
+    </p>
+
+    <h3>Other people's games</h3>
+    <p>
+      A kind of game belongs to nobody. Anyone may make a maze game or a game about dodging. A particular
+      game belongs to the people who made it:
+    </p>
+    <ul>
+      <li>Do not use its name, or a name made to be mistaken for it.</li>
+      <li>Do not copy its characters, pictures, music or the layout of its screens.</li>
+      <li>Do not remake it under a new title. A copy with the name changed is still a copy.</li>
+    </ul>
+    <p>
+      Saying what inspired you is different, and welcome. A line such as "inspired by the maze games of
+      the early 1980s" in your credits on the Share tab is honest and polite. This is plain guidance and
+      not legal advice. If you plan to sell a game, check for yourself.
+    </p>
+    <p class="muted">
+      For more on choosing and shaping a game, the free book <em>Design the Game, Direct the AI</em> has a
+      card for each kind of game, with a checklist and the usual traps:
+      <a href="https://michael-borck.github.io/design-the-game-direct-ai/appendices/a-genre-cards.html" target="_blank" rel="noreferrer">Genre cards</a>.
+    </p>
   {:else if current === 'tabs'}
     <h3>Sprites</h3>
     <p>
