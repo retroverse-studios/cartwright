@@ -1,6 +1,6 @@
 <script lang="ts">
   import Tv from './Tv.svelte';
-  import { sizeName } from '../lib/cartridge';
+  import { aSize, sizeName } from '../lib/cartridge';
   import type { GeneratedCode } from '../lib/codegen';
   import { FIT_HELP } from '../lib/fit';
   import type { PlayStatus, TvHandle } from '../lib/stores/project.svelte';
@@ -18,6 +18,10 @@
     autoUpdate: boolean;
     slowFrame: number;
     fileNote: string;
+    /** What Download ROM just saved, or ''. */
+    savedNote: string;
+    /** What Play and Download ROM build on the open tab, such as "your game". */
+    downloadWhat: string;
     storageWarning: string;
     isCodeTab: boolean;
     onhelp: (section: string) => void;
@@ -31,6 +35,8 @@
     autoUpdate = $bindable(),
     slowFrame,
     fileNote,
+    savedNote,
+    downloadWhat,
     storageWarning,
     isCodeTab,
     onhelp,
@@ -50,13 +56,13 @@
     {#if status.kind === 'building'}
       Building your cartridge…
     {:else if status.kind === 'running'}
-      <span>Running. Arrow keys move, Space is the fire button.</span>
+      <span>Running your game, built as {aSize(status.cartridge)} cartridge. Arrow keys move, Space is the fire button.</span>
     {:else if status.kind === 'tune'}
-      <span>Playing {status.what}. Download ROM saves it as a cartridge.</span>
+      <span>Playing {status.what}. Download ROM saves the whole tune as a cartridge.</span>
     {:else if status.kind === 'code'}
-      <span>Running {status.name}. Arrow keys move, Space is the fire button.</span>
+      <span>Running {status.name}, built as {aSize(status.cartridge)} cartridge. Arrow keys move, Space is the fire button.</span>
     {:else if status.kind === 'rom'}
-      <span>Playing {status.name}. Arrow keys move, Space is the fire button. Press Play to go back to your game.</span>
+      <span>Playing {status.name}. Arrow keys move, Space is the fire button. Press Play to go back to your game. Download ROM saves {downloadWhat}, not this cartridge.</span>
     {:else if status.kind === 'error'}
       <strong class="error">{status.message}</strong>
       {#if status.details.length && status.help}
@@ -71,12 +77,13 @@
         <button type="button" class="more" onclick={() => onhelp(section)}>What can I do when a game will not fit?</button>
       {/if}
     {:else}
-      Nothing built yet.
+      Nothing playing. <strong>Play</strong> builds {downloadWhat} and runs it here. <strong>Download ROM</strong> builds it and saves the cartridge file.
     {/if}
   </div>
 
   {#if storageWarning}<p class="notice error" role="alert">{storageWarning}</p>{/if}
   {#if fileNote}<p class="notice error" role="alert">{fileNote}</p>{/if}
+  {#if savedNote}<p class="notice" role="status">{savedNote}</p>{/if}
 
   {#if isCodeTab}
     <!-- The notes and meters below are about the Sprites, Screen and Rules game. -->

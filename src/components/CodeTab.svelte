@@ -10,6 +10,7 @@
   import { generate } from '../lib/codegen';
   import type { CompileResult, FrameTiming } from '../lib/compile-core';
   import { compileInWorker } from '../lib/compiler';
+  import type { Built } from '../lib/stores/project.svelte';
   import { BLANK, EXAMPLES } from '../lib/examples';
   import { chooseFile, safeFileName, saveFile } from '../lib/files';
   import { FIT_HELP, spaceAdvice, timeAdvice } from '../lib/fit';
@@ -74,6 +75,20 @@
       hasRun = true;
       await onplay(built.rom, name, built, focus);
     }
+  }
+
+  /** Builds the open program as it is now, for Download ROM. Nothing is played. */
+  export async function build(): Promise<Built> {
+    const { name, source } = current;
+    const lang = languageOfProgram(current);
+    const made = await compileInWorker(source, lang, { files: lang === 'asm' ? filesOf($state.snapshot(current)) : undefined });
+    if (made.ok) return { ok: true, rom: made.rom, fileName: name.replace(/\.[^.]+$/, '') };
+    return {
+      ok: false,
+      message: made.tooBig
+        ? `${name} is too big for its cartridge, so there is nothing to save yet. The note under the editor says what to do.`
+        : `${name} has a mistake in it, so there is nothing to save yet. The marks in the editor show where.`,
+    };
   }
 
   /** Builds the open program and plays it. The Play button at the top calls this. */

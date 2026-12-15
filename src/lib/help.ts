@@ -529,7 +529,7 @@ export interface Reading {
   why: string;
 }
 
-/** Each link was opened and its author checked on 28 November 2026, and the Kevin Horton one on 29 November. */
+/** Each link was opened and its author checked on 28 November 2026, the Kevin Horton one on 29 November, and the other-tools links on 6 December. */
 export const READING: { heading: string; items: Reading[] }[] = [
   {
     heading: 'Play your game somewhere else',
@@ -626,6 +626,35 @@ export const READING: { heading: string; items: Reading[] }[] = [
         by: 'Founded by Albert Yarusso',
         url: 'https://forums.atariage.com/forum/65-batari-basic/',
         why: 'Where the homebrew community talks. This link goes to the batari Basic forum.',
+      },
+    ],
+  },
+  {
+    heading: 'Other tools',
+    items: [
+      {
+        title: 'Atari Dev Studio',
+        by: 'chunkypixel',
+        url: 'https://github.com/chunkypixel/atari-dev-studio',
+        why: 'An extension for Visual Studio Code that brings batari Basic, the DASM assembler and Stella together on your own computer. The usual next step when a game outgrows the browser.',
+      },
+      {
+        title: 'VCS Game Maker',
+        by: 'Haroldo O. Pinheiro',
+        url: 'https://haroldo-ok.itch.io/vcs-game-maker',
+        why: 'Another way to make a 2600 game in the browser without code, built from blocks. Cartwright follows the trail it blazed.',
+      },
+      {
+        title: 'PlayerPal and Atari Background Builder',
+        by: 'Kirk Israel',
+        url: 'https://alienbill.com/2600/playerpalnext.html',
+        why: 'The sprite editor many homebrewers started with. Its sister tool, Atari Background Builder, draws large backgrounds.',
+      },
+      {
+        title: 'MiniDig',
+        by: 'Collected from the Stella mailing list',
+        url: 'https://www.qotile.net/minidig/',
+        why: 'The best of twenty years of the Stella mailing list: guides, tutorials and the technical notes the homebrew craft was built on.',
       },
     ],
   },

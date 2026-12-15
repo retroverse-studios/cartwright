@@ -1,7 +1,7 @@
 // Reactive project state, debounced persistence, global undo/redo, and ROM build orchestration.
 import { untrack } from 'svelte';
 import { candidates, generate, type Candidate } from '../codegen';
-import { kindInfo, sizeName } from '../cartridge';
+import { aSize, kindInfo, sizeName } from '../cartridge';
 import { partsOf, type Part } from '../codegen/layout';
 import { planProject } from '../codegen/plan';
 import type { CompileResult } from '../compile-core';
@@ -27,9 +27,12 @@ export type PlayStatus =
       moved: string;
     }
   | { kind: 'rom'; name: string }
-  | { kind: 'code'; name: string }
+  | { kind: 'code'; name: string; cartridge: number }
   | { kind: 'tune'; what: string }
   | { kind: 'error'; message: string; details: string[]; help?: string };
+
+/** A cartridge built for Download ROM, or why there is none. */
+export type Built = { ok: true; rom: Uint8Array; fileName: string } | { ok: false; message: string };
 
 export interface TvHandle {
   play(rom: Uint8Array, options?: { focus?: boolean; cartridgeType?: string }): Promise<void>;
@@ -42,12 +45,14 @@ export function createProjectStore() {
   const initialProject = loadProject();
   let project = $state<Project>(initialProject);
   let status = $state<PlayStatus>({ kind: 'idle' });
-  let lastRom = $state<Uint8Array | null>(null);
-  let lastRomName = '';
   let autoUpdate = $state(true);
   let hasPlayed = $state(false);
   let slowFrame = $state(0);
   let fileNote = $state('');
+  /** Says what Download ROM just saved. */
+  let savedNote = $state('');
+  /** True while Download ROM is building. */
+  let saving = $state(false);
   let storageWarning = $state('');
 
   /** The program that was last built, and the plain one it was built in place of. */
@@ -279,8 +284,6 @@ export function createProjectStore() {
     }
     const chosen = ways[result.choice ?? 0] ?? ways[0];
     built = { base: currentGen.source, source: chosen.source };
-    lastRom = result.rom;
-    lastRomName = project.name;
     try {
       if (!tv) return;
       await tv.play(result.rom, { focus });
@@ -304,11 +307,9 @@ export function createProjectStore() {
     }
   }
 
-  async function playTune(rom: Uint8Array, what: string, fileName: string, focus = true) {
+  async function playTune(rom: Uint8Array, what: string, _fileName: string, focus = true) {
     clearTimeout(rebuildTimer);
     playRequest++;
-    lastRom = rom;
-    lastRomName = fileName;
     try {
       await tv?.play(rom, { focus });
       status = { kind: 'tune', what };
@@ -328,12 +329,10 @@ export function createProjectStore() {
   async function playCode(rom: Uint8Array, name: string, result: CompileResult, focus = true) {
     clearTimeout(rebuildTimer);
     playRequest++;
-    lastRom = rom;
-    lastRomName = name.replace(/\.[^.]+$/, '');
     try {
       // An assembly program can say what kind of cartridge it is; the emulator cannot always tell.
       await tv?.play(rom, { focus, cartridgeType: result.ok ? kindInfo(result.cartridge).emulator : undefined });
-      status = { kind: 'code', name };
+      status = { kind: 'code', name, cartridge: rom.length };
     } catch (e) {
       status = { kind: 'error', message: `The emulator could not play ${name}. ${String((e as Error).message ?? e)}`, details: [] };
     }
@@ -360,14 +359,50 @@ export function createProjectStore() {
     }
   }
 
-  async function downloadRom() {
-    if (!lastRom) return;
+  /** Builds the Sprites, Screen and Rules game as it is now, without playing it. */
+  async function buildGameForDownload(): Promise<Built> {
+    if (!generated.ok) return { ok: false, message: generated.message };
+    const result = await buildGame(waysToBuild($state.snapshot(project) as Project));
+    if (result.ok) return { ok: true, rom: result.rom, fileName: project.name };
+    return {
+      ok: false,
+      message: result.tooBig
+        ? 'This game is too big for any cartridge Cartwright can build, so there is nothing to save yet. Press Play to see what takes the room.'
+        : `The game could not be built, so there is nothing to save yet. ${result.message}`,
+    };
+  }
+
+  /**
+   * Download ROM: builds what the open tab shows, as it is now, and saves it.
+   * Playing first is not needed. The Code and Music tabs pass their own builder;
+   * every other tab saves the game.
+   */
+  async function downloadRom(build: () => Promise<Built> = buildGameForDownload) {
+    if (saving) return;
     fileNote = '';
+    savedNote = '';
+    saving = true;
     try {
-      await saveFile(`${safeFileName(lastRomName, 'game')}.bin`, lastRom, { description: 'Atari 2600 cartridge', extensions: ['bin'] });
+      const made = await build();
+      if (!made.ok) {
+        fileNote = made.message;
+        return;
+      }
+      const name = `${safeFileName(made.fileName, 'game')}.bin`;
+      const saved = await saveFile(name, made.rom, { description: 'Atari 2600 cartridge', extensions: ['bin'] });
+      if (saved) {
+        savedNote = `Built ${name}, ${aSize(made.rom.length)} cartridge (${made.rom.length.toLocaleString('en')} bytes). Open it in Stella or copy it to a flash cartridge.`;
+      }
     } catch (e) {
       fileNote = `The cartridge could not be saved. ${String((e as Error).message ?? e)}`;
+    } finally {
+      saving = false;
     }
+  }
+
+  /** Clears the note about the last download, when the person moves on. */
+  function clearSavedNote() {
+    savedNote = '';
   }
 
   async function saveProjectFile() {
@@ -424,8 +459,11 @@ export function createProjectStore() {
     get status() {
       return status;
     },
-    get lastRom() {
-      return lastRom;
+    get saving() {
+      return saving;
+    },
+    get savedNote() {
+      return savedNote;
     },
     get autoUpdate() {
       return autoUpdate;
@@ -477,6 +515,7 @@ export function createProjectStore() {
     playRom,
     buildMine,
     downloadRom,
+    clearSavedNote,
     saveProjectFile,
     openProjectFile,
     startOver,

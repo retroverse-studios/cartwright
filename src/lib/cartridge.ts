@@ -27,6 +27,12 @@ export function sizeName(bytes: number): string {
   return `${Math.round(bytes / 1024)}K`;
 }
 
+/** The size with its article: "a 4K", "an 8K", "an 18K". */
+export function aSize(bytes: number): string {
+  const name = sizeName(bytes);
+  return `${/^(8|11K|18K)/.test(name) ? 'an' : 'a'} ${name}`;
+}
+
 /** The cartridge a batari Basic program asks for. 4K unless it says otherwise. */
 export function cartridgeOf(source: string): Cartridge {
   const lines = source.split('\n');
