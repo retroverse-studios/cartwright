@@ -572,6 +572,14 @@ TIATracker (music).
 
 ## Print tab: label, manual, box and poster
 
+A first step is done (2026-12-15): the Share tab has an "On paper" section
+that saves a design sheet of the game and blank sprite paper, screen paper
+and rule cards (`src/lib/paper.ts`). They are plain web pages the person
+prints from a browser, so there is no PDF or canvas work in them yet.
+Not done from the same list of ideas: a tune sheet, a colour chart, a
+memory and space map, a quick reference card, a flash cartridge pack and a
+teacher's pack.
+
 Suggested 2026-12-06, not decided. A tab that makes the things that came
 with a cartridge in a shop: the label, the end label, the box front and
 back, a folded manual and a poster. Each comes out as a PNG and a page or

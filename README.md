@@ -208,6 +208,10 @@ not signed.
   a *play page* (just the game), or a *landing page* with a picture or a GIF
   recorded from real play, your words, how to play (written from the rules),
   a download and credits. The AI helper can draft the words.
+- The Share tab also saves pages to print: a *design sheet* of the game
+  (sprites, colours, screens, how to play and every rule card in words), and
+  blank *sprite paper*, *screen paper* and *rule cards* for planning with a
+  pencil. Each is a web page with no script, sized to fit A4 and US Letter.
 - **Credits follow the game.** A sprite or screen copied from another
   cartridge on the Learn tab, or a design from the AI helper, is recorded and
   listed in the credits. You choose a licence for the code and for the art;

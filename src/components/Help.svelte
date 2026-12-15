@@ -328,6 +328,16 @@
       To put a page on the web, upload the one file: on GitHub Pages name it index.html; on itch.io, zip it
       as index.html and choose "This file will be played in the browser".
     </p>
+    <p>
+      <strong>On paper</strong> saves pages to print. Each is a web page: open it in a browser and choose
+      Print. The grids come out the same size on A4 and US Letter.
+    </p>
+    <ul>
+      <li><strong>Design sheet</strong> shows this game: its sprites, colours and screens, how to play, and every rule card in words.</li>
+      <li><strong>Sprite paper</strong> has eight blank sprite grids to draw on in pencil.</li>
+      <li><strong>Screen paper</strong> has two blank screens, with the rows of the background this game uses.</li>
+      <li><strong>Rule cards</strong> has eight blank "When … then …" cards to cut out, and a page listing what a card can say.</li>
+    </ul>
 
     <h3>Beside the game screen</h3>
     <ul>

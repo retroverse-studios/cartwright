@@ -8,6 +8,7 @@
   import { addSource, ART_LICENCES, CODE_LICENCES, newId, today, type HeroKind, type Project } from '../lib/project';
   import { LICENCE_INFO, licenceNotice } from '../lib/licence';
   import { fileStem, gameName, howToPlay, landingPage, playPage, type Hero } from '../lib/share';
+  import { designSheet, ruleCardPaper, screenPaper, spritePaper } from '../lib/paper';
   import type { Frame } from '../lib/headless';
   import { aiStore } from '../lib/stores/ai.svelte';
 
@@ -170,6 +171,31 @@
       error = `The page could not be made: ${(e as Error).message ?? e}`;
     } finally {
       busy = '';
+    }
+  }
+
+  // ---- Pages to print ----
+  let paperNote = $state('');
+  let paperError = $state('');
+
+  async function savePaper(kind: 'sprites' | 'screen' | 'cards' | 'design') {
+    paperNote = '';
+    paperError = '';
+    try {
+      const snapshot = $state.snapshot(project) as Project;
+      const [name, html] =
+        kind === 'sprites'
+          ? ['cartwright-sprite-paper.html', spritePaper()]
+          : kind === 'screen'
+            ? ['cartwright-screen-paper.html', screenPaper(snapshot.detail)]
+            : kind === 'cards'
+              ? ['cartwright-rule-cards.html', ruleCardPaper()]
+              : [`${fileStem(snapshot)}-design-sheet.html`, designSheet(snapshot, today())];
+      if (await saveFile(name, html, { description: 'Web page', extensions: ['html'] })) {
+        paperNote = `Saved ${name}. Open it in a web browser and choose Print.`;
+      }
+    } catch (e) {
+      paperError = `The page could not be made: ${(e as Error).message ?? e}`;
     }
   }
 
@@ -364,6 +390,33 @@
 <ul class="steps">
   {#each steps as line}<li>{line}</li>{/each}
 </ul>
+
+<h3>On paper</h3>
+<p class="help">
+  Pages to print. Each saves as a web page: open it in a browser and choose Print. The grids come out at the same
+  size on A4 and US Letter.
+</p>
+<div class="choices">
+  <section>
+    <h3>Design sheet</h3>
+    <p class="help">A sheet about this game: its sprites, colours and screens, how to play, and every rule card in words.</p>
+    <button type="button" onclick={() => savePaper('design')}>Save design sheet</button>
+  </section>
+  <section>
+    <h3>Blank paper for planning</h3>
+    <p class="help">
+      Grids to draw on in pencil, and rule cards to cut out. The screen paper matches this game's background
+      ({project.detail === 'fine' ? 'fine' : 'standard'}).
+    </p>
+    <div class="row">
+      <button type="button" class="small" onclick={() => savePaper('sprites')}>Sprite paper</button>
+      <button type="button" class="small" onclick={() => savePaper('screen')}>Screen paper</button>
+      <button type="button" class="small" onclick={() => savePaper('cards')}>Rule cards</button>
+    </div>
+  </section>
+</div>
+{#if paperNote}<p class="notice">{paperNote}</p>{/if}
+{#if paperError}<p class="notice error" role="alert">{paperError}</p>{/if}
 
 <style>
   .kinds,

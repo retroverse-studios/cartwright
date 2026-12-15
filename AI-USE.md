@@ -8,7 +8,7 @@ This page is here so they can decide with the facts in front of them.
 - Wrote most of Cartwright's code: the editors, the code that turns your
   sprites, screens and rules into a batari Basic program, the Code tab and
   its example and starting programs, the Music tab, the Learn tab, the
-  desktop app and the website.
+  Share tab and its pages to print, the desktop app and the website.
 - Wrote most of the automated tests.
 - Drafted the help text, the README, the credits page and the landing page.
 - Explained 2600 facts while the work was done, looked up from the batari
