@@ -395,7 +395,9 @@
         }
       }
     </style>
-  </head>
+  <link rel="stylesheet" href="trailer/player.css">
+<script src="trailer/player.js" defer></script>
+</head>
   <body>
     <div class="stripes" aria-hidden="true"></div>
     <div class="wrap">
@@ -422,13 +424,14 @@
             <a class="button primary" href="./app/">Use it in your browser</a>
             <a class="button" id="hero-download" href="#get" hidden>Download</a>
             <a class="button" id="hero-all" href="#get">Get the desktop app</a>
+<!-- trailer --><a class="button" data-poster="trailer/cartwright.jpg" data-trailer data-captions="trailer/cartwright.vtt" href="trailer/cartwright.mp4" data-made="The app was recorded as it ran, with the drawing sped up. The paintings, music and voice were made with generative AI models." aria-label="Watch the Cartwright trailer, 55 seconds">Watch the trailer <span class="rv-time">0:55</span></a><!-- /trailer -->
           </div>
           <p class="fine">Free and open source. No account. The browser version needs nothing installed. Best on a computer with a keyboard.</p>
           <p class="book">
             The free book <a href="https://michael-borck.github.io/design-the-game-direct-ai/"><em>Design the Game, Direct the AI</em></a>
             covers designing 2600 games and directing AI models to build them, with a chapter on Cartwright.
           </p>
-          <div class="shot" id="hero-showcase" role="region" aria-roledescription="carousel" aria-label="Cartwright workspace tabs">
+          <div class="shot" id="hero-showcase" role="region" aria-roledescription="carousel" aria-label="Cartwright workspace tabs" data-trailer-stage>
             <div class="shot-bar">
               <div class="shot-tabs" role="tablist" aria-label="Choose a tab to preview">
                 <button type="button" class="shot-tab" role="tab" aria-selected="true" tabindex="0" data-slide="0">Sprites</button>
