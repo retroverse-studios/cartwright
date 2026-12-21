@@ -1,0 +1,44 @@
+/* The trailer card and the player that takes the hero's place. From retroverse-studios/trailerwright. */
+.rv-card, .rv-card * { box-sizing: border-box; }
+a.rv-card { position: relative; display: block !important; width: 100%; max-width: 640px; margin: 0; padding: 0; overflow: hidden; z-index: 2; background: #0b0b0e; color: #ecebe4 !important; border: 1px solid rgba(244,196,98,.45); border-radius: 6px; box-shadow: 0 14px 40px rgba(0,0,0,.5); text-decoration: none !important; font: 600 15px/1.3 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: .02em; text-shadow: none; text-align: left; transition: border-color .15s, transform .15s; }
+a.rv-card:hover, a.rv-card:focus-visible { border-color: #f4c462; transform: translateY(-2px); }
+a.rv-card:focus-visible { outline: 3px solid #f4c462; outline-offset: 3px; }
+a.rv-card img { position: static !important; inset: auto; display: block !important; width: 100% !important; max-width: none !important; height: auto !important; min-height: 0 !important; aspect-ratio: 16 / 9; object-fit: cover !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; transform: none !important; opacity: 1 !important; filter: none !important; image-rendering: auto !important; }
+.rv-play { position: absolute; left: 50%; top: calc(50% - 21px); width: 72px; height: 72px; margin: -36px 0 0 -36px; border-radius: 50%; background: rgba(244,196,98,.94); box-shadow: 0 4px 22px rgba(0,0,0,.6); transition: transform .15s; }
+.rv-play::after { content: ""; position: absolute; left: 28px; top: 21px; border-left: 25px solid #1a1206; border-top: 15px solid transparent; border-bottom: 15px solid transparent; }
+a.rv-card:hover .rv-play { transform: scale(1.08); }
+.rv-label { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px 11px; }
+.rv-label span:last-child { color: #b9b6ac; font-variant-numeric: tabular-nums; }
+
+/* Beside the words: the card, then what was there before, smaller. */
+.rv-side { min-width: 0; display: grid; gap: 22px; justify-items: center; align-content: center; }
+.rv-side > .rv-card { justify-self: stretch; }
+@media (max-width: 680px) { .rv-side { display: contents; } .rv-side > .rv-card { order: -1; } } /* on a phone the trailer comes first */
+
+/* On a painting: the painting is the poster, so only the button. Under the words on a narrow screen. */
+:has(> .rv-float) { position: relative; }
+.rv-float { position: absolute; z-index: 3; right: max(24px, calc((100% - 1100px) / 2)); top: var(--rv-top, 36%); transform: translateY(-50%); display: flex; gap: 34px; }
+a.rv-go { display: grid; justify-items: center; gap: 14px; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; color: #fff !important; text-decoration: none !important; font: 700 16px/1.25 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: .02em; text-align: center; }
+a.rv-go .rv-play { position: relative; left: auto; top: auto; width: 104px; height: 104px; margin: 0; box-shadow: 0 0 0 12px rgba(11,11,14,.38), 0 8px 34px rgba(0,0,0,.6); }
+a.rv-go .rv-play::after { left: 41px; top: 31px; border-left-width: 35px; border-top-width: 21px; border-bottom-width: 21px; }
+a.rv-go:hover .rv-play { transform: scale(1.07); }
+a.rv-go:focus-visible { outline: 3px solid #f4c462; outline-offset: 10px; border-radius: 8px; }
+.rv-go .rv-words { padding: 5px 13px 6px; border-radius: 20px; background: rgba(11,11,14,.72); white-space: nowrap; }
+.rv-go .rv-words span { color: #cfccc2; font-weight: 500; margin-left: 6px; }
+@media (max-width: 1000px) {
+  :has(> .rv-float) { flex-wrap: wrap; align-content: flex-end; }
+  .rv-float { position: relative; right: auto; top: auto; transform: none; flex-wrap: wrap; gap: 14px 26px; margin: 34px 24px 0; justify-self: start; order: -1; }
+  a.rv-go { grid-auto-flow: column; align-items: center; gap: 14px; }
+  a.rv-go .rv-play { width: 60px; height: 60px; box-shadow: 0 0 0 6px rgba(11,11,14,.38); }
+  a.rv-go .rv-play::after { left: 23px; top: 17px; border-left-width: 21px; border-top-width: 13px; border-bottom-width: 13px; }
+}
+
+.rv-stage { background: #000; color: #ecebe4; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; scroll-margin-top: 64px; }
+.rv-stage video { display: block; width: min(100%, calc((100vh - 190px) * 16 / 9)); min-width: min(100%, 480px); height: auto; aspect-ratio: 16 / 9; margin: 0 auto; background: #000; }
+.rv-bar { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 14px; padding: 12px 16px 6px; }
+.rv-bar button, .rv-bar a { font: 600 15px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 9px 16px; border-radius: 5px; border: 1px solid #55503f; background: #16150f; color: #ecebe4; cursor: pointer; text-decoration: none; letter-spacing: 0; text-transform: none; }
+.rv-bar button:hover, .rv-bar a:hover { border-color: #f4c462; color: #f4c462; }
+.rv-bar :focus-visible { outline: 3px solid #f4c462; outline-offset: 2px; }
+.rv-made { margin: 0; padding: 0 16px 14px; font-size: 13px; color: #a3a2ac; }
+@media (prefers-reduced-motion: reduce) { a.rv-card, .rv-play { transition: none; } a.rv-card:hover, a.rv-card:hover .rv-play, a.rv-go:hover .rv-play { transform: none; } }
+.rv-time { opacity: .7; font-weight: 500; margin-left: .25em; }

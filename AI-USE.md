@@ -14,6 +14,12 @@ This page is here so they can decide with the facts in front of them.
 - Explained 2600 facts while the work was done, looked up from the batari
   Basic manual, the Stella Programmer's Guide and the community's tutorials.
 
+- Made the trailer on the landing page, with
+  [Trailerwright](https://github.com/retroverse-studios/trailerwright): wrote
+  its words, painted its pictures, and made its music and narration. The app
+  in it is the real one, recorded as it ran while a program clicked through
+  it, and the drawing is sped up.
+
 Several different models were used over the life of the project.
 
 ## What I did
