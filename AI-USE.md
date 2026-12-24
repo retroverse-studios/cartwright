@@ -30,6 +30,10 @@ makes and checked them in [Stella](https://stella-emu.github.io/). I am a
 long-time watcher of the scene, not a 2600 expert (see
 [Credits and history](ACKNOWLEDGEMENTS.md)).
 
+## The song
+
+*When This, Then That*, the song on this project's page, is one to listen to. Generative AI models wrote its words, from the project's README, and made its music and singing. Michael Borck picked it by ear from three takes. [How the song was made](https://third-voice.retroverse.studio/making-of.html) is told in the Third Voice project, which keeps our songs.
+
 ## What AI did not make
 
 The parts that do the real work on the console were written by people:
